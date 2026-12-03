@@ -20,6 +20,7 @@ import structlog
 
 from app.core.config import get_settings
 from app.services import fast2sms_client, msg91_client
+from app.services.sms_phone import InvalidIndiaPhoneError
 from app.services.sms_types import SmsSendResult
 
 log = structlog.get_logger()
@@ -77,12 +78,49 @@ async def send_otp_sms(phone: str, otp: str) -> SmsSendResult:
     return send_otp_sms_sync(phone, otp)
 
 
+def send_booking_confirmed_sms_sync(
+    phone: str,
+    *,
+    puja_name: str,
+    scheduled_date,
+    scheduled_time,
+    booking_id: str,
+) -> bool:
+    """DLT booking-confirm SMS — Fast2SMS only (MNGURU template)."""
+    try:
+        for provider in _provider_chain():
+            if provider != "fast2sms":
+                continue
+            if fast2sms_client.send_booking_confirmed_sms_sync(
+                phone,
+                puja_name=puja_name,
+                scheduled_date=scheduled_date,
+                scheduled_time=scheduled_time,
+                booking_id=booking_id,
+            ):
+                log.info("sms_booking_confirm_sent", provider="fast2sms", booking_id=booking_id[:8])
+                return True
+            log.warning("sms_booking_confirm_failed", provider="fast2sms")
+            break
+    except InvalidIndiaPhoneError as exc:
+        tail = (phone or "")[-4:] if len(phone or "") >= 4 else ""
+        log.warning("sms_booking_confirm_invalid_phone", error=str(exc), phone_tail=tail)
+        return False
+    return False
+
+
 def send_transactional_sms_sync(phone: str, message: str) -> bool:
-    for provider in _provider_chain():
-        result = _try_txn(provider, phone, message)
-        if result.sent:
-            log.info("sms_txn_sent", provider=provider)
-            return True
-        log.warning("sms_txn_provider_failed", provider=provider, error=result.error)
-    log.error("sms_txn_all_providers_failed", phone_tail=phone[-4:])
+    """Best-effort txn SMS. Invalid RM/placeholder phones log and return False (no task crash)."""
+    try:
+        for provider in _provider_chain():
+            result = _try_txn(provider, phone, message)
+            if result.sent:
+                log.info("sms_txn_sent", provider=provider)
+                return True
+            log.warning("sms_txn_provider_failed", provider=provider, error=result.error)
+    except InvalidIndiaPhoneError as exc:
+        tail = (phone or "")[-4:] if len(phone or "") >= 4 else ""
+        log.warning("sms_txn_invalid_phone", error=str(exc), phone_tail=tail)
+        return False
+    log.error("sms_txn_all_providers_failed", phone_tail=(phone or "")[-4:])
     return False

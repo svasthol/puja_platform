@@ -25,11 +25,19 @@ export function canEditTdsFacilitation(me: AdminMe | undefined): boolean {
   return hasAdminRole(me);
 }
 
+export function canEditDispatchPolicy(me: AdminMe | undefined): boolean {
+  return hasAdminRole(me);
+}
+
 export function canEditCatalog(me: AdminMe | undefined): boolean {
   return hasAdminRole(me);
 }
 
 export function canEditPartnerPricing(me: AdminMe | undefined): boolean {
+  return hasAdminRole(me);
+}
+
+export function canEditKycVendor(me: AdminMe | undefined): boolean {
   return hasAdminRole(me);
 }
 

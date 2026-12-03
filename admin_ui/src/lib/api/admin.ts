@@ -6,6 +6,12 @@ import {
   bookingFeeUpdateSchema,
   tdsFacilitationSchema,
   tdsFacilitationUpdateSchema,
+  dispatchPolicySchema,
+  dispatchPolicyUpdateSchema,
+  kycVendorSchema,
+  kycVendorUpdateSchema,
+  type DispatchPolicy,
+  type KycVendorSetting,
   credentialProvisionSchema,
   roleAssignSchema,
   userRolesSchema,
@@ -68,9 +74,89 @@ export async function updateBookingFee(input: {
   });
 }
 
+export async function fetchKycVendor(): Promise<KycVendorSetting> {
+  return apiFetch("/admin/settings/kyc-vendor", { schema: kycVendorSchema });
+}
+
+export async function updateKycVendor(input: {
+  vendor: string;
+  change_reason?: string;
+}): Promise<KycVendorSetting> {
+  const body = kycVendorUpdateSchema.parse(input);
+  return apiFetch("/admin/settings/kyc-vendor", {
+    method: "PUT",
+    body: JSON.stringify(body),
+    schema: kycVendorSchema,
+  });
+}
+
 export async function fetchTdsFacilitation(): Promise<TdsFacilitation> {
   return apiFetch("/admin/settings/tds-facilitation", {
     schema: tdsFacilitationSchema,
+  });
+}
+
+export async function fetchServiceBoundarySettings() {
+  const { serviceBoundarySettingsSchema } = await import("@/lib/schemas/admin");
+  return apiFetch("/admin/settings/service-boundary", {
+    schema: serviceBoundarySettingsSchema,
+  });
+}
+
+export async function updateServiceBoundarySettings(input: {
+  service_boundary_enabled: boolean;
+  change_reason: string;
+}) {
+  const { serviceBoundaryUpdateSchema, serviceBoundarySettingsSchema } = await import(
+    "@/lib/schemas/admin"
+  );
+  const body = serviceBoundaryUpdateSchema.parse(input);
+  return apiFetch("/admin/settings/service-boundary", {
+    method: "PUT",
+    body: JSON.stringify(body),
+    schema: serviceBoundarySettingsSchema,
+  });
+}
+
+export async function fetchServiceBoundaryStatus() {
+  const { serviceBoundaryStatusSchema } = await import("@/lib/schemas/admin");
+  return apiFetch("/admin/settings/service-boundary/status", {
+    schema: serviceBoundaryStatusSchema,
+  });
+}
+
+export async function probeServiceBoundary(lat: number, lng: number) {
+  const { serviceBoundaryProbeSchema } = await import("@/lib/schemas/admin");
+  return apiFetch("/admin/settings/service-boundary/probe", {
+    method: "POST",
+    body: JSON.stringify({ lat, lng }),
+    schema: serviceBoundaryProbeSchema,
+  });
+}
+
+export async function reloadServiceBoundary() {
+  const { serviceBoundaryStatusSchema } = await import("@/lib/schemas/admin");
+  return apiFetch("/admin/settings/service-boundary/reload", {
+    method: "POST",
+    body: JSON.stringify({}),
+    schema: serviceBoundaryStatusSchema,
+  });
+}
+
+export async function fetchDispatchPolicy(): Promise<DispatchPolicy> {
+  return apiFetch("/admin/settings/dispatch-policy", {
+    schema: dispatchPolicySchema,
+  });
+}
+
+export async function updateDispatchPolicy(
+  input: Parameters<typeof dispatchPolicyUpdateSchema.parse>[0],
+): Promise<DispatchPolicy> {
+  const body = dispatchPolicyUpdateSchema.parse(input);
+  return apiFetch("/admin/settings/dispatch-policy", {
+    method: "PUT",
+    body: JSON.stringify(body),
+    schema: dispatchPolicySchema,
   });
 }
 

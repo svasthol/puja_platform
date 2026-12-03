@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # ---- Auth ----------------------------------------------------------------
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
-    OTP_EXPIRE_MINUTES: int = 10
+    OTP_EXPIRE_MINUTES: int = 5
     OTP_MAX_ATTEMPTS: int = 5
     OTP_RATE_LIMIT_PER_HOUR: int = 3         # max OTP send+resend per phone per hour
     OTP_RESEND_COOLDOWN_SECONDS: int = 20    # min gap between OTP sends per phone
@@ -76,8 +76,15 @@ class Settings(BaseSettings):
     SMS_PROVIDER_ORDER: str = "fast2sms,msg91"
     MSG91_ENABLED: bool = False                 # set true after DLT + SendOTP template ready
     FAST2SMS_API_KEY: str = ""
-    FAST2SMS_OTP_ROUTE: str = "otp"            # bulkV2 route for OTP
-    FAST2SMS_QUICK_ROUTE: str = "q"            # Quick SMS — no DLT header (txn fallback)
+    FAST2SMS_SENDER_ID: str = "MNGURU"         # TRAI header — exact case
+    FAST2SMS_OTP_ROUTE: str = "otp"            # legacy OTP when DLT env not set
+    FAST2SMS_QUICK_ROUTE: str = "q"            # Quick SMS — worker fallbacks only (non-DLT)
+    # DLT — Jio Content Template IDs (19-digit) + Fast2SMS DLT Manager Message IDs (short)
+    FAST2SMS_DLT_ENTITY_ID: str = ""           # Principal Entity (PE) ID
+    FAST2SMS_DLT_OTP_TEMPLATE_ID: str = ""     # default: sms_dlt.DLT_OTP_CONTENT_TEMPLATE_ID
+    FAST2SMS_DLT_BOOKING_TEMPLATE_ID: str = ""   # default: sms_dlt.DLT_BOOKING_CONTENT_TEMPLATE_ID
+    FAST2SMS_DLT_OTP_MESSAGE_ID: str = ""      # Fast2SMS panel Message ID → route=dlt (preferred)
+    FAST2SMS_DLT_BOOKING_MESSAGE_ID: str = ""
     # MSG91 SendOTP REST (NOT OTP Widget tokenAuth / widgetId):
     #   MSG91_AUTH_KEY     = dashboard API authkey
     #   MSG91_TEMPLATE_ID  = OTP → Templates id with ##OTP## (not widgetId)
@@ -103,9 +110,9 @@ class Settings(BaseSettings):
     S3_CATALOG_MAX_BYTES: int = 5_242_880     # 5 MiB — catalogue images only
     S3_KYC_MAX_BYTES: int = 5_242_880         # 5 MiB — selfie upload cap
 
-    # ---- Partner KYC (Setu DigiLocker — vendor-agnostic via KYC_VENDOR) --------
-    KYC_VENDOR: str = "setu_digilocker"
-    KYC_REDIRECT_URL: str = ""                # public callback base (Setu redirect landing)
+    # ---- Partner KYC (DigiLocker + PAN — vendor-agnostic via KYC_VENDOR) -------
+    KYC_VENDOR: str = "setu_digilocker"       # setu_digilocker | apisathi
+    KYC_REDIRECT_URL: str = ""                # public callback base (vendor redirect landing)
     KYC_APP_RETURN_URL: str = "managuruji://kyc/complete"
     KYC_REQUEST_TTL_MINUTES: int = 30
     KYC_RETENTION_DAYS: int = 365
@@ -116,11 +123,20 @@ class Settings(BaseSettings):
     KYC_SETU_DIGILOCKER_PRODUCT_ID: str = ""
     KYC_SETU_PAN_PRODUCT_ID: str = ""
     KYC_SETU_READ_TIMEOUT: float = 25.0  # sandbox can be slow; connect stays 3s
+    KYC_APISATHI_BASE_URL: str = "https://apisathi.in/gw/v1"
+    KYC_APISATHI_API_KEY: str = ""            # test_… (mock data) or live_… (wallet-billed)
+    KYC_APISATHI_READ_TIMEOUT: float = 25.0
     KYC_CALLBACK_RATE_LIMIT_PER_HOUR: int = 60
     KYC_START_RATE_LIMIT_PER_HOUR: int = 10
+    # Min seconds between vendor DigiLocker status polls per in-flight request (Setu, API Sathi, …).
+    KYC_VENDOR_STATUS_POLL_MIN_SECONDS: int = 15
+    # Min seconds between PAN verification vendor calls per partner (any KYC vendor).
+    KYC_VENDOR_PAN_MIN_INTERVAL_SECONDS: int = 30
 
     # ---- Maps ----------------------------------------------------------------
     GOOGLE_MAPS_API_KEY: str = ""
+    # Launch customer service polygon (GeoJSON on disk — §21.13).
+    SERVICE_BOUNDARY_GEOJSON_PATH: str = "spec/geo/hyderabad_launch_service.geojson"
 
     # ---- Panchangam (§23.6) --------------------------------------------------
     # Self-hosted telugu-panchangam-app / @ishubhamx/panchangam-js adapter URL.
@@ -151,6 +167,7 @@ class Settings(BaseSettings):
     DISPATCH_MAX_ROUNDS: int = 4
     DISPATCH_RADIUS_KM: list[float] = [3.0, 6.0, 10.0, 15.0]
     PUJARI_PRESENCE_TTL_SECONDS: int = 90     # 3 missed 30s heartbeats = offline
+    PUJARI_PRESENCE_BACKGROUND_TTL_SECONDS: int = 600  # app paused while still on duty
     WS_TICKET_TTL_SECONDS: int = 30
 
     # ---- Monitoring (P-MONITOR) ----------------------------------------------

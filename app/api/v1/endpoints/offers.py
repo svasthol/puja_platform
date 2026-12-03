@@ -9,11 +9,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import Principal, require_pujari
+from app.db import post_commit
 from app.db.engine import get_db, get_db_txn
 from app.schemas.offers import OfferCard, OfferListResponse
 from app.services import offer_service
 from app.services.booking_gate import compute_lead_hours
-from app.services.dispatch_launch import load_dispatch_settings_async
+from app.services.dispatch_launch import compute_list_urgency, load_dispatch_settings_async
 
 router = APIRouter(tags=["offers"])
 
@@ -25,7 +26,6 @@ async def list_offers(
     db: AsyncSession = Depends(get_db),
 ):
     """Live offers — area label only; no customer address or phone (§21.4)."""
-    settings = await load_dispatch_settings_async(db)
     rows = (
         await db.execute(
             text(
@@ -40,6 +40,17 @@ async def list_offers(
                     sa.zone_name AS area_label,
                     b.payment_mode,
                     b.total_amount,
+                    COALESCE(
+                        (
+                            SELECT ps.net_pujari_amount
+                            FROM payments p
+                            JOIN payment_splits ps ON ps.payment_id = p.id
+                            WHERE p.booking_id = b.id AND p.status = 'success'
+                            ORDER BY p.created_at DESC
+                            LIMIT 1
+                        ),
+                        0
+                    ) + COALESCE(b.amount_due_offline, 0) AS partner_net_amount,
                     b.amount_due_offline,
                     b.booking_class,
                     bds.urgency_escalated_at IS NOT NULL AS urgency_escalated
@@ -63,13 +74,13 @@ async def list_offers(
             {"uid": str(p.user_id), "lim": limit},
         )
     ).mappings().all()
+    dispatch_settings = await load_dispatch_settings_async(db)
     offers = []
     for row in rows:
-        lead_hours = compute_lead_hours(row["scheduled_date"], row["scheduled_time"])
-        urgency = (
-            "instant"
-            if lead_hours <= settings.instant_lead_hours
-            else "advance"
+        booking_class = row["booking_class"] or "advance"
+        lead = compute_lead_hours(row["scheduled_date"], row["scheduled_time"])
+        urgency = compute_list_urgency(
+            booking_class, lead, dispatch_settings.instant_lead_hours
         )
         offers.append(
             OfferCard(
@@ -82,8 +93,9 @@ async def list_offers(
                 area_label=row["area_label"],
                 payment_mode=row["payment_mode"],
                 total_amount=Decimal(str(row["total_amount"])),
+                partner_net_amount=Decimal(str(row["partner_net_amount"])),
                 amount_due_offline=Decimal(str(row["amount_due_offline"])),
-                booking_class=row["booking_class"] or "advance",
+                booking_class=booking_class,
                 urgency=urgency,
                 urgency_escalated=bool(row["urgency_escalated"]),
             )
@@ -108,10 +120,9 @@ async def reject(
 ):
     result = await offer_service.reject_offer(db, user_id=p.user_id, assignment_id=assignment_id)
     if result.get("enqueue_rebroadcast"):
-        from app.workers.celery_app import celery_app
-
-        celery_app.send_task(
-            "app.workers.dispatch.rebroadcast_booking",
+        post_commit.enqueue_celery_task(
+            db,
+            task_name="app.workers.dispatch.rebroadcast_booking",
             args=[result["enqueue_rebroadcast"]],
         )
     return result

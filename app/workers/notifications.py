@@ -13,8 +13,14 @@ import uuid
 
 import structlog
 
-from app.services.fcm_client import FcmOutcome, send_push_sync
-from app.services.sms_router import send_transactional_sms_sync
+from app.services.fcm_client import (
+    FcmOutcome,
+    PARTNER_OFFER_CHANNEL_ADVANCE,
+    PARTNER_OFFER_CHANNEL_ADVANCE_PUJA,
+    SOUND_OFFER_ADVANCE_PUJA,
+    send_push_sync,
+)
+from app.services.sms_router import send_booking_confirmed_sms_sync, send_transactional_sms_sync
 from app.workers.celery_app import celery_app
 from app.workers.sweep import get_connection
 
@@ -44,17 +50,36 @@ WHERE b.id = %s
 
 _BOOKING_CLASS_SQL = "SELECT booking_class FROM bookings WHERE id = %s"
 
+_BOOKING_DISPATCH_SQL = """
+SELECT b.booking_class, bds.urgency_escalated_at, b.scheduled_date, b.scheduled_time,
+       bds.dispatch_deadline
+FROM bookings b
+LEFT JOIN booking_dispatch_state bds ON bds.booking_id = b.id
+WHERE b.id = %s
+"""
+
 
 def _broadcast_offer_payload(
-    booking_id: str, booking_class: str
+    booking_id: str,
+    *,
+    live_instant: bool = False,
+    urgency_escalated: bool = False,
+    high_escalated: bool = False,
 ) -> tuple[str, str, dict[str, str], str]:
     """FCM content for broadcast notify_offers (§21.6.H)."""
-    if booking_class == "instant":
+    if live_instant or high_escalated:
         return (
             "New puja offer",
             "You have an urgent booking offer — open the app to accept.",
             {"type": "offer_instant", "booking_id": booking_id},
             "high",
+        )
+    if urgency_escalated:
+        return (
+            "Priority puja offer",
+            "A booking needs attention soon — open your inbox.",
+            {"type": "offer_advance", "booking_id": booking_id},
+            "normal",
         )
     return (
         "New puja offer",
@@ -84,6 +109,9 @@ def _push_to_user(
     body: str,
     data: dict[str, str],
     priority: str = "high",
+    android_sound: str | None = None,
+    android_channel_id: str | None = None,
+    visible_tray: bool = False,
 ) -> tuple[int, int, int]:
     """Returns (sent, failed, unregistered_deleted)."""
     cur.execute(_DEVICES_SQL, (user_id,))
@@ -91,7 +119,14 @@ def _push_to_user(
     sent = failed = deleted = 0
     for tok in tokens:
         result = send_push_sync(
-            tok, title=title, body=body, data=data, priority=priority
+            tok,
+            title=title,
+            body=body,
+            data=data,
+            priority=priority,
+            android_sound=android_sound,
+            android_channel_id=android_channel_id,
+            visible_tray=visible_tray,
         )
         if result.outcome == FcmOutcome.SENT:
             sent += 1
@@ -106,14 +141,17 @@ def _push_to_user(
     return sent, failed, deleted
 
 
-def _notify_offers_impl(booking_id: str) -> dict:
+def _notify_offers_impl(
+    booking_id: str, new_pujari_ids: list[str] | None = None
+) -> dict:
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(_BOOKING_CLASS_SQL, (booking_id,))
-            class_row = cur.fetchone()
-            booking_class = class_row[0] if class_row and class_row[0] else "advance"
-            title, body, data, priority = _broadcast_offer_payload(booking_id, booking_class)
+            cur.execute(_BOOKING_DISPATCH_SQL, (booking_id,))
+            meta = cur.fetchone()
+            booking_class = meta[0] if meta and meta[0] else "advance"
+            urgency_escalated = bool(meta and meta[1])
+            sched_d, sched_t, deadline = meta[2], meta[3], meta[4]
 
             cur.execute(_LIVE_OFFERS_SQL, (booking_id,))
             rows = cur.fetchall()
@@ -121,12 +159,102 @@ def _notify_offers_impl(booking_id: str) -> dict:
                 log.info("notify_offers_none_live", booking_id=booking_id)
                 return {"booking_id": booking_id, "targets": 0}
 
+            filter_set = {str(x) for x in new_pujari_ids} if new_pujari_ids else None
             total_sent = total_failed = total_deleted = 0
             sms_sent = 0
             is_direct = rows[0][3] == "direct" or rows[0][4] is not None
 
+            import datetime as dt
+            import zoneinfo
+
+            from app.core.config import get_settings
+            from app.services.booking_gate import compute_lead_hours
+            from app.services.dispatch_launch import (
+                compute_list_urgency,
+                load_dispatch_settings,
+                load_quiet_hours,
+                slot_datetime,
+            )
+            from app.services.escalated_delivery import (
+                dedupe_ttl_seconds_until_slot,
+                escalated_delivery_policy,
+            )
+            from app.services.reconfirmation import is_quiet_hours
+            from app.workers.redis_sync import get_sync_redis, namespaced_key
+
+            quiet_start, quiet_end = load_quiet_hours(cur)
+            dispatch_settings = load_dispatch_settings(cur)
+            r = get_sync_redis()
+            slot_local = (
+                slot_datetime(sched_d, sched_t) if sched_d and sched_t else None
+            )
+            platform_tz = zoneinfo.ZoneInfo(get_settings().PLATFORM_TIMEZONE)
+            cur.execute("SELECT now()")
+            now_db = cur.fetchone()[0]
+            biz_tz = slot_local.tzinfo if slot_local is not None else platform_tz
+            now_local = (
+                now_db.replace(tzinfo=biz_tz)
+                if now_db.tzinfo is None
+                else now_db.astimezone(biz_tz)
+            )
+
             for pujari_id, user_id, phone, _dm, _intended in rows:
+                pid = str(pujari_id)
+                if filter_set is not None and pid not in filter_set:
+                    continue
                 uid = str(user_id)
+                high_escalated = False
+                if urgency_escalated and slot_local is not None:
+                    tz = slot_local.tzinfo
+                    dl = deadline
+                    if dl is not None and dl.tzinfo is None:
+                        dl = dl.replace(tzinfo=tz)
+                    elif dl is not None:
+                        dl = dl.astimezone(tz)
+                    policy = escalated_delivery_policy(
+                        now_local,
+                        quiet_start=quiet_start,
+                        quiet_end=quiet_end,
+                        dispatch_deadline=dl,
+                    )
+                    if policy.allow_high_push:
+                        dedupe_key = namespaced_key(
+                            f"notif:{pid}:{booking_id}:escalated_high"
+                        )
+                        ttl = dedupe_ttl_seconds_until_slot(slot_local, now_local)
+                        if r.set(dedupe_key, "1", nx=True, ex=ttl):
+                            high_escalated = True
+                lead_hours = (
+                    compute_lead_hours(sched_d, sched_t, now=now_local.astimezone(dt.UTC))
+                    if sched_d is not None and sched_t is not None
+                    else 9999.0
+                )
+                live_instant = (
+                    compute_list_urgency(
+                        booking_class,
+                        lead_hours,
+                        dispatch_settings.instant_lead_hours,
+                    )
+                    == "instant"
+                )
+                title, body, data, priority = _broadcast_offer_payload(
+                    booking_id,
+                    live_instant=live_instant,
+                    urgency_escalated=urgency_escalated,
+                    high_escalated=high_escalated,
+                )
+                android_sound: str | None = None
+                android_channel_id: str | None = None
+                visible_tray = False
+                if priority == "normal":
+                    if is_quiet_hours(now_local, quiet_start, quiet_end):
+                        data = {**data, "alert_sound": "puja"}
+                        android_sound = SOUND_OFFER_ADVANCE_PUJA
+                        android_channel_id = PARTNER_OFFER_CHANNEL_ADVANCE_PUJA
+                        visible_tray = True
+                    else:
+                        android_channel_id = PARTNER_OFFER_CHANNEL_ADVANCE
+                        visible_tray = True
                 sent, failed, deleted = _push_to_user(
                     cur,
                     user_id=uid,
@@ -134,6 +262,9 @@ def _notify_offers_impl(booking_id: str) -> dict:
                     body=body,
                     data=data,
                     priority=priority,
+                    android_sound=android_sound,
+                    android_channel_id=android_channel_id,
+                    visible_tray=visible_tray,
                 )
                 total_sent += sent
                 total_failed += failed
@@ -472,6 +603,52 @@ def _notify_reconfirm_escalation_impl(booking_id: str) -> dict:
         conn.close()
 
 
+_CUSTOMER_BOOKING_CONFIRM_SQL = """
+SELECT u.phone, pu.name AS puja_name, b.scheduled_date, b.scheduled_time,
+       st.code AS booking_status
+FROM bookings b
+JOIN users u ON u.id = b.user_id
+JOIN pujas pu ON pu.id = b.puja_id
+JOIN status_types st ON st.id = b.status_id
+WHERE b.id = %s
+"""
+
+
+def _notify_customer_booking_confirmed_impl(booking_id: str) -> dict:
+    """Customer DLT SMS when booking becomes confirmed (pujari accept)."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(_CUSTOMER_BOOKING_CONFIRM_SQL, (booking_id,))
+            row = cur.fetchone()
+            if row is None:
+                return {"booking_id": booking_id, "skipped": "booking_missing"}
+            phone, puja_name, sched_date, sched_time, status_code = row
+            if status_code != "confirmed":
+                return {
+                    "booking_id": booking_id,
+                    "skipped": "not_confirmed",
+                    "status": status_code,
+                }
+            if not phone:
+                return {"booking_id": booking_id, "skipped": "no_phone"}
+            sms_ok = send_booking_confirmed_sms_sync(
+                phone,
+                puja_name=puja_name,
+                scheduled_date=sched_date,
+                scheduled_time=sched_time,
+                booking_id=booking_id,
+            )
+            log.info(
+                "customer_booking_confirm_sms",
+                booking_id=booking_id,
+                sms=sms_ok,
+            )
+            return {"booking_id": booking_id, "sms": sms_ok}
+    finally:
+        conn.close()
+
+
 def _notify_accept_ack_impl(booking_id: str, pujari_user_id: str) -> dict:
     """Advance-class accept acknowledgement push (§21.6.H)."""
     conn = get_connection()
@@ -589,55 +766,19 @@ def _notify_offer_withdrawn_impl(booking_id: str) -> dict:
         conn.close()
 
 
+def _notify_offer_escalated_impl(booking_id: str) -> dict:
+    """Holder + flip notify with B11 quiet / dedupe (§21.6.E)."""
+    return _notify_offers_impl(booking_id)
+
+
 def _notify_offer_instant_impl(booking_id: str) -> dict:
-    """High-priority modal push on urgency flip (§21.6.E)."""
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(_LIVE_OFFERS_SQL, (booking_id,))
-            rows = cur.fetchall()
-            if not rows:
-                log.info("notify_offer_instant_none_live", booking_id=booking_id)
-                return {"booking_id": booking_id, "targets": 0}
+    """Legacy entry — delegates to escalated-aware notify."""
+    return _notify_offer_escalated_impl(booking_id)
 
-            total_sent = total_failed = total_deleted = 0
-            for pujari_id, user_id, _phone, _dm, _intended in rows:
-                uid = str(user_id)
-                title = "Urgent puja offer"
-                body = "A booking needs immediate attention — open the app to accept."
-                data = {"type": "offer_instant", "booking_id": booking_id}
-                sent, failed, deleted = _push_to_user(
-                    cur, user_id=uid, title=title, body=body, data=data
-                )
-                total_sent += sent
-                total_failed += failed
-                total_deleted += deleted
-                _insert_notification(
-                    cur,
-                    user_id=uid,
-                    app_context="pujari",
-                    related_type="assignment",
-                    related_id=booking_id,
-                    title=title,
-                    body=body,
-                )
 
-            conn.commit()
-            log.info(
-                "notify_offer_instant_done",
-                booking_id=booking_id,
-                targets=len(rows),
-                fcm_sent=total_sent,
-            )
-            return {
-                "booking_id": booking_id,
-                "targets": len(rows),
-                "fcm_sent": total_sent,
-                "fcm_failed": total_failed,
-                "devices_deleted": total_deleted,
-            }
-    finally:
-        conn.close()
+@celery_app.task(name="app.workers.notifications.notify_customer_booking_confirmed")
+def notify_customer_booking_confirmed(booking_id: str) -> dict:
+    return _notify_customer_booking_confirmed_impl(booking_id)
 
 
 @celery_app.task(name="app.workers.notifications.notify_accept_ack")
@@ -646,13 +787,18 @@ def notify_accept_ack(booking_id: str, pujari_user_id: str) -> dict:
 
 
 @celery_app.task(name="app.workers.notifications.notify_offers")
-def notify_offers(booking_id: str) -> dict:
-    return _notify_offers_impl(booking_id)
+def notify_offers(booking_id: str, new_pujari_ids: list[str] | None = None) -> dict:
+    return _notify_offers_impl(booking_id, new_pujari_ids)
 
 
 @celery_app.task(name="app.workers.notifications.notify_offer_instant")
 def notify_offer_instant(booking_id: str) -> dict:
     return _notify_offer_instant_impl(booking_id)
+
+
+@celery_app.task(name="app.workers.notifications.notify_offer_escalated")
+def notify_offer_escalated(booking_id: str) -> dict:
+    return _notify_offer_escalated_impl(booking_id)
 
 
 @celery_app.task(name="app.workers.notifications.notify_rm_dispatch_escalation")

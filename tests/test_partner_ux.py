@@ -7,8 +7,9 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import text
 
+from app.db import post_commit
 from app.services import offer_service
-from app.services.fcm_client import FcmOutcome, FcmResult
+from app.services.fcm_client import FcmOutcome, FcmResult, SOUND_OFFER_ADVANCE_PUJA
 from app.workers.notifications import _notify_accept_ack_impl, _notify_offers_impl
 
 CUSTOMER = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
@@ -138,12 +139,50 @@ async def test_notify_offers_advance_uses_offer_advance_type(session, seed, uniq
     assert result["offer_type"] == "offer_advance"
     assert mock_push.call_args.kwargs["data"]["type"] == "offer_advance"
     assert mock_push.call_args.kwargs["priority"] == "normal"
+    assert mock_push.call_args.kwargs.get("android_sound") is None
+    assert mock_push.call_args.kwargs["visible_tray"] is True
+    from app.services.fcm_client import PARTNER_OFFER_CHANNEL_ADVANCE
+
+    assert mock_push.call_args.kwargs["android_channel_id"] == PARTNER_OFFER_CHANNEL_ADVANCE
+
+
+@pytest.mark.asyncio
+async def test_notify_offers_quiet_advance_sets_om_sound(session, seed, uniq):
+    await _require_migration_014(session)
+    bid, _ = await _seed_live_offer(session, uniq, booking_class="advance")
+    await _register_device(session, uniq)
+
+    with (
+        patch("app.services.reconfirmation.is_quiet_hours", return_value=True),
+        patch(
+            "app.workers.notifications.send_push_sync",
+            return_value=FcmResult(outcome=FcmOutcome.SENT, message_id="m1"),
+        ) as mock_push,
+    ):
+        _notify_offers_impl(bid)
+
+    kw = mock_push.call_args.kwargs
+    assert kw["android_sound"] == SOUND_OFFER_ADVANCE_PUJA
+    assert kw["data"]["alert_sound"] == "puja"
+    assert kw["visible_tray"] is True
 
 
 @pytest.mark.asyncio
 async def test_notify_offers_instant_uses_offer_instant_type(session, seed, uniq):
     await _require_migration_014(session)
     bid, _ = await _seed_live_offer(session, uniq, booking_class="instant")
+    await session.execute(
+        text(
+            """
+            UPDATE bookings
+            SET scheduled_date = (now() + interval '2 hours')::date,
+                scheduled_time = (now() + interval '2 hours')::time
+            WHERE id = :bid
+            """
+        ),
+        {"bid": bid},
+    )
+    await session.commit()
     await _register_device(session, uniq)
 
     with patch(
@@ -155,6 +194,22 @@ async def test_notify_offers_instant_uses_offer_instant_type(session, seed, uniq
     assert result["offer_type"] == "offer_instant"
     assert mock_push.call_args.kwargs["data"]["type"] == "offer_instant"
     assert mock_push.call_args.kwargs["priority"] == "high"
+
+
+@pytest.mark.asyncio
+async def test_notify_far_frozen_instant_uses_advance_type(session, seed, uniq):
+    """Stale dev rows: class instant + far slot → advance FCM (no nadaswaram path)."""
+    await _require_migration_014(session)
+    bid, _ = await _seed_live_offer(session, uniq, booking_class="instant")
+    await _register_device(session, uniq)
+
+    with patch(
+        "app.workers.notifications.send_push_sync",
+        return_value=FcmResult(outcome=FcmOutcome.SENT, message_id="m1"),
+    ):
+        result = _notify_offers_impl(bid)
+
+    assert result["offer_type"] == "offer_advance"
 
 
 @pytest.mark.asyncio
@@ -215,7 +270,12 @@ async def test_accept_offer_enqueues_accept_ack_for_advance(session, seed, uniq,
         session, user_id=PUJARI_USER, assignment_id=uuid.UUID(aid)
     )
     await session.commit()
+    await post_commit.flush_post_commit(session)
 
+    assert (
+        "app.workers.notifications.notify_customer_booking_confirmed",
+        [bid],
+    ) in sent
     assert (
         "app.workers.notifications.notify_accept_ack",
         [bid, str(PUJARI_USER)],
@@ -245,6 +305,11 @@ async def test_accept_offer_skips_accept_ack_for_instant(session, seed, uniq, mo
         session, user_id=PUJARI_USER, assignment_id=uuid.UUID(aid)
     )
     await session.commit()
+    await post_commit.flush_post_commit(session)
 
+    confirm_calls = [
+        c for c in sent if c[0] == "app.workers.notifications.notify_customer_booking_confirmed"
+    ]
+    assert len(confirm_calls) == 1
     ack_calls = [c for c in sent if c[0] == "app.workers.notifications.notify_accept_ack"]
     assert ack_calls == []

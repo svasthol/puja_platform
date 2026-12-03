@@ -6,6 +6,8 @@ import uuid
 import zoneinfo
 
 from fastapi import APIRouter, Depends, HTTPException, status as http
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.dependencies import Principal, require_pujari
 from app.core.redis_keys import presence_redis_key
-from app.core.redis_client import redis_delete, redis_set
+from app.core.redis_client import redis_delete, redis_get, redis_set
+from app.db import post_commit
 from app.db.engine import get_db, get_db_txn
 from app.schemas.tax import PujariTaxSummary
 from app.schemas.tax_profile import (
@@ -32,6 +35,7 @@ _TZ = zoneinfo.ZoneInfo(settings.PLATFORM_TIMEZONE)
 class Heartbeat(BaseModel):
     lat: float | None = None
     lng: float | None = None
+    presence_mode: Literal["foreground", "background"] | None = None
 
     @model_validator(mode="after")
     def lat_lng_together(self) -> "Heartbeat":
@@ -149,7 +153,19 @@ async def heartbeat(
             ),
             {"pid": str(pid), "lat": payload.lat, "lng": payload.lng},
         )
-    await redis_set(presence_redis_key(pid), "1", ex=settings.PUJARI_PRESENCE_TTL_SECONDS)
+    key = presence_redis_key(pid)
+    was_absent = await redis_get(key) is None
+    if payload.presence_mode == "background":
+        presence_ttl = settings.PUJARI_PRESENCE_BACKGROUND_TTL_SECONDS
+    else:
+        presence_ttl = settings.PUJARI_PRESENCE_TTL_SECONDS
+    await redis_set(key, "1", ex=presence_ttl)
+    if was_absent:
+        post_commit.enqueue_celery_task(
+            db,
+            task_name="app.workers.dispatch.expand_for_pujari",
+            args=[str(pid)],
+        )
     return {"status": "ok"}
 
 

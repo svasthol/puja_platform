@@ -20,7 +20,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.booking import BookingAssignment
+from app.models.booking import Booking, BookingAssignment
 from app.models.catalog import Pujari
 from app.services import booking_events
 from app.services.relationship_manager import assign_rm_on_confirm
@@ -85,15 +85,34 @@ async def accept_offer(
     db: AsyncSession, *, user_id: uuid.UUID, assignment_id: uuid.UUID
 ) -> dict:
     assignment = await _assignment_owned_by(db, assignment_id, user_id)
-    booking_row = (
+    booking = (
         await db.execute(
-            text("SELECT total_amount FROM bookings WHERE id = :bid"),
-            {"bid": str(assignment.booking_id)},
+            select(Booking).where(Booking.id == assignment.booking_id).with_for_update()
         )
-    ).mappings().first()
-    if booking_row is None:
+    ).scalar_one_or_none()
+    if booking is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, "Booking not found.")
-    projected = Decimal(str(booking_row["total_amount"])).quantize(Decimal("0.01"))
+
+    requested_id = await status_id(db, "booking", "requested")
+    confirmed_id = await status_id(db, "booking", "confirmed")
+    winner_retry = (
+        booking.pujari_id == assignment.pujari_id and booking.status_id == confirmed_id
+    )
+    if booking.paid_at is None and not winner_retry:
+        raise HTTPException(
+            http.HTTP_409_CONFLICT,
+            "This booking cannot be accepted until payment is confirmed.",
+        )
+    if (
+        booking.status_id not in (requested_id, confirmed_id)
+        and not winner_retry
+    ):
+        raise HTTPException(
+            http.HTTP_409_CONFLICT,
+            "This booking cannot be accepted in its current state.",
+        )
+
+    projected = Decimal(str(booking.total_amount)).quantize(Decimal("0.01"))
     await _assert_tax_profile_for_accept(db, assignment.pujari_id)
     await assert_fy_pan_gate_allowed(
         db,
@@ -105,13 +124,49 @@ async def accept_offer(
     await assert_accept_travel_buffer_ok(
         db, pujari_id=assignment.pujari_id, booking_id=assignment.booking_id
     )
-    await db.execute(
+    upd = await db.execute(
         text(
             "UPDATE booking_assignments SET status_id = :sid, responded_at = now() "
-            "WHERE id = :aid"
+            "WHERE id = :aid AND responded_at IS NULL"
         ),
         {"sid": accepted_id, "aid": str(assignment_id)},
     )
+    if getattr(upd, "rowcount", 0) == 0:
+        row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT ba.status_id, ba.responded_at, b.pujari_id, b.status_id AS booking_status_id
+                    FROM booking_assignments ba
+                    JOIN bookings b ON b.id = ba.booking_id
+                    WHERE ba.id = :aid
+                    """
+                ),
+                {"aid": str(assignment_id)},
+            )
+        ).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(http.HTTP_404_NOT_FOUND, "Offer not found.")
+        if (
+            row["status_id"] == accepted_id
+            and row["pujari_id"] == assignment.pujari_id
+            and row["booking_status_id"] == confirmed_id
+        ):
+            log.info(
+                "offer_accept_idempotent",
+                assignment_id=str(assignment_id),
+                booking_id=str(assignment.booking_id),
+            )
+            return {
+                "status": "accepted",
+                "booking_id": str(assignment.booking_id),
+                "idempotent": True,
+            }
+        raise HTTPException(
+            http.HTTP_409_CONFLICT,
+            "This offer is no longer available.",
+        )
+
     from app.services.tds_v3_accept_service import apply_tds_at_booking_confirmation
 
     tds_result = await apply_tds_at_booking_confirmation(
@@ -126,11 +181,18 @@ async def accept_offer(
             {"bid": str(assignment.booking_id)},
         )
     ).scalar_one_or_none()
-    if booking_class == "advance":
-        from app.workers.celery_app import celery_app
+    from app.db import post_commit
 
-        celery_app.send_task(
-            "app.workers.notifications.notify_accept_ack",
+    post_commit.enqueue_celery_task(
+        db,
+        task_name="app.workers.notifications.notify_customer_booking_confirmed",
+        args=[str(assignment.booking_id)],
+        kwargs={"countdown": 2},
+    )
+    if booking_class == "advance":
+        post_commit.enqueue_celery_task(
+            db,
+            task_name="app.workers.notifications.notify_accept_ack",
             args=[str(assignment.booking_id), str(user_id)],
         )
     log.info("offer_accepted", assignment_id=str(assignment_id), booking_id=str(assignment.booking_id))
