@@ -5,9 +5,11 @@ Foundation,OCI-002,,Local OCI API config (.oci + Set-OciConfig.ps1),Shared,P0,Co
 Foundation,OCI-003,,Fleet SSOT in git (OCI_COMPUTE_FLEET + fleet.launch.yaml),Shared,P0,Completed,,,2026-10-10,,Docs,OCI_COMPUTE_FLEET.md,
 Foundation,OCI-005,,Create compartment mana-guruji-production,Production,P0,Not Started,,,,STG-GATE,CLI,OCI_COMPARTMENTS.md,Same pattern as staging compartment
 Production-IaC,PRD-IAC-001,,Prod VCN 10.50.0.0/16 + 5-node fleet,Production,P0,Not Started,,,,OCI-005,Terraform/Manual,OCI_COMPUTE_FLEET.md,Option B corrected app/db/cache
-Production-IaC,PRD-IAC-002,,NLB + DNS api/admin domains,Production,P0,Not Started,,,,PRD-IAC-001,Manual,OCI_PROD_APPLY_SHEET.md §0.4-0.6,
+Production-IaC,PRD-IAC-002,,Flexible LB + DNS api/admin domains,Production,P0,Not Started,,,,PRD-IAC-001,Manual,OCI_PROD_APPLY_SHEET.md §0.4-0.6,
 Production-IaC,PRD-IAC-003,,Terraform environments/production scaffold,Production,P1,Not Started,,,,PRD-IAC-001,Terraform,infra/oci/terraform,Not started in repo
-Production-Configure,PRD-P1-001,,Patroni PG16 PostGIS db-1 db-2,Production,P0,Not Started,,,,PRD-IAC-001,Ansible/Manual,OCI_PROD_APPLY_SHEET.md §1.1,
+Production-Configure,PRD-D2-001,,etcd 3-node Patroni DCS app-1 app-2 cache-1,Production,P0,Completed,,,2026-12-02,PRD-IAC-001,Manual,PROD_D2_ETCD_CANONICAL.md,Incidents 9-14 PROD_BUILD_INCIDENTS; DCS endpoints :2379 x3
+Production-Configure,PRD-D3-001,,Patroni PG16 PostGIS bootstrap db-1 db-2,Production,P0,Completed,,,2026-12-03,PRD-D2-001,Manual,PROD_D3_PATRONI_CANONICAL.md,Leader+Replica streaming; incidents 15-21; Vault secrets.env
+Production-Configure,PRD-P1-001,,Patroni PG16 PostGIS db-1 db-2 (ops complete),Production,P0,Not Started,,,,PRD-D3-001,Ansible/Manual,OCI_PROD_APPLY_SHEET.md §1.1,Complete when PRD-D3-001 Done
 Production-Configure,PRD-P1-002,,Redis Sentinel cache-1 + replica app-2,Production,P0,Not Started,,,,PRD-IAC-001,Ansible/Manual,OCI_PROD_APPLY_SHEET.md §1.2,
 Production-Configure,PRD-P1-003,,PgBouncer HAProxy on app-1 app-2,Production,P0,Not Started,,,,PRD-P1-001,Ansible/Manual,OCI_PROD_APPLY_SHEET.md §1.3,
 Production-Configure,PRD-P1-004,,pgBackRest to Object Storage first backup,Production,P0,Not Started,,,,PRD-P1-001,Manual,OCI_PROD_APPLY_SHEET.md §1.4,

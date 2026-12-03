@@ -1,0 +1,127 @@
+# Production deploy pipeline (GitHub Actions)
+
+**Purpose:** Production-grade, **componentized** deploys with one **orchestrated `full`** path — mirroring [`deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) discipline.
+
+**Scripts:** [`scripts/linux/remote_production_deploy.sh`](../../scripts/linux/remote_production_deploy.sh) · [`scripts/linux/prod_fleet_exec.sh`](../../scripts/linux/prod_fleet_exec.sh) · [`scripts/linux/prod_ssh_health.sh`](../../scripts/linux/prod_ssh_health.sh)  
+**Workflows:** [`.github/workflows/deploy-prod.yml`](../../.github/workflows/deploy-prod.yml) · [`.github/workflows/deploy-prod-flutter.yml`](../../.github/workflows/deploy-prod-flutter.yml)  
+**Networking:** NSG **SSH-DEP** / **HAPXY-D** — [`OCI_PROD_NSG_MATRIX.md`](./OCI_PROD_NSG_MATRIX.md)  
+**etcd / Patroni:** [`OCI_ETCD_PATRONI.md`](./OCI_ETCD_PATRONI.md)
+
+**Prereqs:** [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) **P0-CI** — self-hosted runner on **`cache-1`** (orchestrator), labels `self-hosted`, `Linux`, `ARM64`, `production`.  
+**Install runbook:** [`PROD_RUNNER_CACHE1_INSTALL.md`](./PROD_RUNNER_CACHE1_INSTALL.md) · smoke: [`scripts/linux/verify_prod_runner_connectivity.sh`](../../scripts/linux/verify_prod_runner_connectivity.sh)
+
+---
+
+## Why runner on **cache-1** (not app-1)
+
+| Reason | Detail |
+|--------|--------|
+| **Load isolation** | app-1 runs API, admin, Celery, beat, HAProxy, PgBouncer, etcd, Sentinel — deploy **pip/npm/systemctl** spikes belong off that box |
+| **RAM budget** | cache-1 **6 GB** — runner idle is small; **npm builds run on app nodes via SSH**, not on cache |
+| **Security** | Runner needs **outbound HTTPS** to GitHub (NAT), not inbound from GitHub |
+| **Migrate** | Single `migrate.sh` from cache using `DATABASE_ADMIN_URL` → app HAProxy **:5000** (NSG **HAPXY-D**) |
+
+**Trade-off:** cache-1 also runs Redis, etcd, Sentinel — keep **org runner concurrency = 1** and avoid large parallel jobs.
+
+---
+
+## Component matrix
+
+| Component | Workflow input | Executes on | Work happens on |
+|-----------|----------------|-------------|------------------|
+| **Repo preflight** | `preflight_only` | GitHub **hosted** | Scripts only |
+| **DB preflight live** | `full` / migrate / bootstrap | **cache-1 runner** | `deploy_preflight_live.py` |
+| **DB migrate** | `db_migrate_only` / `full` | **cache-1 runner** | `migrate.sh` once → **041** |
+| **DB bootstrap** | `db_bootstrap_only` | **cache-1 runner** | `bootstrap.sh` (one-time) |
+| **Backend API** | `backend_only` / `full` | cache-1 orchestrates | **SSH → app-2 then app-1** |
+| **Celery** | `celery_only` / `full` | cache-1 orchestrates | SSH both apps; **beat app-1 only** |
+| **Admin UI** | `admin_only` / `full` | cache-1 orchestrates | SSH **npm ci/build** on app nodes |
+| **Systemd install** | `install_systemd` | cache-1 orchestrates | SSH fleet |
+| **Flutter** | Separate workflow | Hosted + dispatch | PujaPlatformFlutter repo |
+
+**Rule:** **One migrate writer** per release — never `migrate.sh` on both app nodes.
+
+---
+
+## Job order (`full`)
+
+```text
+preflight-repo (hosted)
+    → preflight-live (cache-1 runner)
+    → db-migrate (cache-1 — secrets → HAProxy :5000)
+    → backend-api (PROD_FLEET_ORCHESTRATOR=1 → SSH fleet)
+    → celery-workers
+    → admin-ui
+    → deploy-summary
+```
+
+---
+
+## GitHub configuration
+
+### Repository variables
+
+| Variable | Example | Purpose |
+|----------|---------|---------|
+| `PROD_DEPLOY_ENABLED` | `true` | Master switch jobs 2–6 |
+| `PROD_PREFLIGHT_LIVE_ENABLED` | `true` | Live DB preflight on runner |
+| `PROD_REPO_DIR` | `/opt/mana-guruji/src/puja_platform` | Clone on **cache-1** (+ app nodes) |
+| `PROD_VENV_DIR` | `/opt/mana-guruji/venv` | Python venv on cache (migrate) + apps |
+| `PROD_RUNNER_LABELS` | `["self-hosted","Linux","ARM64","production"]` | `runs-on` JSON |
+
+### Environment **`production`** secrets
+
+| Secret | Purpose |
+|--------|---------|
+| `DATABASE_URL` | Preflight — **network** URL (PgBouncer on app-1 private IP or through HAProxy per your `deploy_preflight_live.py` contract) |
+| `DATABASE_ADMIN_URL` | Migrate — `postgresql://...@<app-1-or-haproxy>:5000/Mana_Guruji` |
+| `DATABASE_MIGRATE_URL` | Optional override for migrate job |
+| `PROD_APP1_SSH` | `opc@<app-1-private-ip>` — primary (+ beat) |
+| `PROD_APP2_SSH` | `opc@<app-2-private-ip>` — rolling peer |
+
+### Runner host (**cache-1**)
+
+1. **OCI Bastion** → SSH to cache-1; install Actions runner (`Linux` / `ARM64`).
+2. **Outbound NAT** — verify `curl -fsS https://github.com`.
+3. **Clone + venv on cache** (migrate + orchestration only): same paths as `PROD_REPO_DIR` / `PROD_VENV_DIR`.
+4. **SSH key** on cache (deploy user `opc`): `PROD_APP1_SSH` / `PROD_APP2_SSH` **passwordless** to both apps (`data_ssh_app` NSG).
+5. **sudo** for `systemctl` on **app nodes** via SSH (remote script), not on cache for API units.
+6. GitHub **Settings → Actions → Runners**: **Maximum concurrent jobs = 1** for this runner group.
+
+### Legacy (not recommended)
+
+Runner on **app-1** with `PROD_FLEET_ORCHESTRATOR=0` + `PROD_PEER_SSH` still works in `prod_fleet_exec.sh` for rollback/testing.
+
+---
+
+## Production safety
+
+| Rule | Implementation |
+|------|----------------|
+| **Orchestrator** | `PROD_FLEET_ORCHESTRATOR=1` in workflow; no API/Celery restart on cache |
+| **Migrate URL** | GitHub secrets injected; no `/etc/mana-guruji/api.env` required on cache |
+| **Rolling** | app-2 **before** app-1; beat only on app-1 SSH leg |
+| **Health** | `prod_ssh_health.sh` curls app-1 `:8000/health/live` via SSH |
+| **Post-migrate** | `check_tds_readiness.py --strict` |
+| **Peer optional** | Workflow `skip_peer` → only `PROD_APP1_SSH` |
+| **Master switch** | `PROD_DEPLOY_ENABLED=true` |
+
+---
+
+## Related
+
+| Doc | Role |
+|-----|------|
+| [`OCI_ETCD_PATRONI.md`](./OCI_ETCD_PATRONI.md) | Why etcd + ports |
+| [`OCI_PROD_NSG_MATRIX.md`](./OCI_PROD_NSG_MATRIX.md) | NSG sign-off |
+| [`OCI_OBJECT_STORAGE_IAM.md`](./OCI_OBJECT_STORAGE_IAM.md) | **Manual** IAM for buckets |
+| [`STAGING_DEPLOY_PIPELINE.md`](./STAGING_DEPLOY_PIPELINE.md) | Staging analogue |
+
+---
+
+## Change log
+
+| Date | Change |
+|------|--------|
+| 2026-11-30 | Runner moved to **cache-1** orchestrator; SSH fleet; migrate via secrets; NSG matrix |
+| 2026-11-30 | Initial prod component pipeline |

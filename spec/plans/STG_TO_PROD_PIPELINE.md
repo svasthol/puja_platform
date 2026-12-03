@@ -13,6 +13,7 @@
 | [`STAGING_DEPLOY_INCIDENTS.md`](./STAGING_DEPLOY_INCIDENTS.md) | **STG error log → prod guardrails** (update before prod cut) |
 | [`STAGING_CONFIG_ROLLOUT.md`](./STAGING_CONFIG_ROLLOUT.md) | Ordered staging config (S3, catalog, KYC, Razorpay) |
 | [`OCI_PROD_APPLY_SHEET.md`](./OCI_PROD_APPLY_SHEET.md) | Prod fleet cut order |
+| [`PROD_DEPLOY_PIPELINE.md`](./PROD_DEPLOY_PIPELINE.md) | **Prod GitHub Actions** — DB / API / Celery / Admin / Flutter |
 | [`.github/OCI_CI_CD.md`](../../.github/OCI_CI_CD.md) | Workflow inventory target state |
 | PM: [`Mana_Guruji_OCI_PM_Tracker_Production.csv`](./project_pm/Mana_Guruji_OCI_PM_Tracker_Production.csv) | Prod tasks + **STG-GATE** |
 
@@ -37,7 +38,7 @@
               ↓
 [GitHub]    deploy-prod.yml (rolling app-1/app-2)           ☐ preflight only today
               ↓
-[Prod]      Terraform/Ansible fleet · Vault · NLB · same scripts as staging roles
+[Prod]      Terraform/Ansible fleet · Vault · Flexible LB · same scripts as staging roles
 ```
 
 **Rule:** Routine prod releases **do not** use SSH `git pull` on app nodes. Promote the **same commit** (or image digest) that passed staging gates.
@@ -71,7 +72,7 @@ Track in **production CSV** (`CI-002`, `CI-004`, `PRD-IAC-*`, `PRD-P0-005`). Bui
 | 3 | `infra-terraform` staging **apply** for buckets | STG-IAC-005 (optional) | **PRD-P0-005** buckets via Terraform, not console-only |
 | 4 | `deploy-staging.yml` | ✅ | N/A |
 | 5 | `staging-storage-smoke.yml` | CI-006 | **Prod:** same script, prod `api.env`, prod buckets (workflow TBD) |
-| 6 | `deploy-prod.yml` beyond `preflight_only` | deploy-staging components | Rolling restart, migrate on DB role, approval gate |
+| 6 | `deploy-prod.yml` beyond `preflight_only` | deploy-staging components | Rolling restart, migrate on DB role, approval gate — **requires prod self-hosted runner or SSH migrate** ([`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) **P0-CI**) |
 | 7 | `rollback.yml` | — | Digest rollback |
 
 **Config parity:** Anything in staging `api.env` that staging proved (S3 endpoint, checksum behavior via `app/services/s3_boto.py`, `ALLOWED_ORIGINS` JSON, DB URL `%40`) must land in **Vault + `deploy/env/*.env.example`** and Ansible/quadlet — not ad-hoc on prod VMs.

@@ -11,10 +11,14 @@
 | **Terraform staging** | [`infra/oci/terraform/environments/staging`](../../infra/oci/terraform/environments/staging) | `stg-aio-1` apply |
 | **9-VM alternative** | [`infra/oci/fleet.alternative-9vm.yaml`](../../infra/oci/fleet.alternative-9vm.yaml) | **Not chosen** — do not apply |
 | **Apply order** | [`OCI_PROD_APPLY_SHEET.md`](./OCI_PROD_APPLY_SHEET.md) | Phases 0–6 |
+| **Pre-go-live gates** | [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) | P0 blockers before prod cut |
+| **Execution confidence (IaC/Ansible)** | [`OCI_PROD_EXECUTION_CONFIDENCE.md`](./OCI_PROD_EXECUTION_CONFIDENCE.md) | Rubric 5→10; Terraform/Ansible build order |
 | **SSH procedures** | [`OCI_PROD_MANUAL_RUNBOOK.md`](./OCI_PROD_MANUAL_RUNBOOK.md) | Per-host install |
 | **Workflows** | [`.github/OCI_CI_CD.md`](../../.github/OCI_CI_CD.md) | Actions ↔ fleet mapping |
 
 **Rule:** If a value conflicts with another doc, **`fleet.launch.yaml` + this file win**. Update YAML and this MD together in the same PR.
+
+**Cost / billing guardrails (mandatory):** [`OCI_COST_GUARDRAILS.md`](./OCI_COST_GUARDRAILS.md) — LB max Mbps, egress, Object Storage lifecycle, budgets. **Do not raise `shape_max_mbps` without a ticket.**
 
 ---
 
@@ -38,13 +42,27 @@
 
 | Hostname | Role | OCPU | RAM (GB) | Boot (GB) | Extra volumes | Public IP |
 |----------|------|-----:|---------:|----------:|---------------|-----------|
-| `app-1` | FastAPI, Celery workers, RedBeat, PgBouncer, HAProxy `:5000`, etcd, Sentinel | 2 | 12 | 50 | — | Optional (Bastion preferred) |
+| `app-1` | FastAPI, **Admin UI :3000**, Celery workers, RedBeat, PgBouncer, HAProxy `:5000`, etcd, Sentinel | 2 | 12 | 50 | — | Optional (jump SSH; dedicated Bastion not in fleet) |
 | `app-2` | Same + **Redis replica** | 2 | 12 | 50 | — | Optional |
 | `db-1` | PostgreSQL 16 + PostGIS, Patroni | 2 | 12 | 50 | **100 GB** data | **No** |
 | `db-2` | Patroni replica (**identical** to db-1) | 2 | 12 | 50 | **100 GB** data | **No** |
 | `cache-1` | Redis primary, etcd, Sentinel, pgBackRest | 1 | 6 | 50 | Optional staging for backups | **No** |
 
-**NLB:** TLS at load balancer → `app-1`, `app-2` **`:8000` (uvicorn)**. **No nginx on prod app nodes.** Health check **`GET /health/live`** only.
+### Production inventory (Terraform apply 2026-12-01)
+
+| Host | Private IP | Fault domain | Subnet | State |
+|------|------------|--------------|--------|-------|
+| `app-1` | `10.50.1.167` | FAULT-DOMAIN-2 | app-private | Running |
+| `app-2` | `10.50.1.207` | FAULT-DOMAIN-3 | app-private | Running |
+| `cache-1` | `10.50.2.144` | FAULT-DOMAIN-1 | data-private | Running |
+| `db-1` | `10.50.2.157` | FAULT-DOMAIN-1 | data-private | Running (+ 100 GB vol) |
+| `db-2` | `10.50.2.246` | FAULT-DOMAIN-2 | data-private | Running (+ 100 GB vol) |
+
+**SSH:** `opc@<private-ip>` — no public IPs; use **OCI Bastion** or temporary jump (see runbook).
+
+**Fault domains (prod, single AD):** See **`fault_domain`** per host in [`fleet.launch.yaml`](../../infra/oci/fleet.launch.yaml). Rules: Patroni pair on different FDs; **each** etcd/Sentinel member (`app-1`, `app-2`, `cache-1`) on a **different** FD; Redis primary (`cache-1`) ≠ replica (`app-2`) FD. Full table: [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) §Fault-domain target.
+
+**Flexible Load Balancer (OCI L7):** TLS terminates at the LB (443 HTTPS listener; 80 → 443 redirect) → forwards HTTP to `app-1`, `app-2` **`:8000` (uvicorn)**. **No nginx on prod app nodes.** Health check **`GET /health/live`**. Shape: **10 Mbps (Always Free, single instance)**; upgrade to a larger paid shape when scaling past Tier A. **Not** the L4 Network Load Balancer — the NLB cannot terminate TLS. **WAF:** attach regional WAF policy manually after cutover — cost + monthly request model: [`WAF_EDGE_TRAFFIC.md`](./WAF_EDGE_TRAFFIC.md).
 
 **Staging:** **nginx** on `stg-aio-1` only — HTTPS edge to local API (see [`STAGING_CONFIG_ROLLOUT.md`](./STAGING_CONFIG_ROLLOUT.md)).
 

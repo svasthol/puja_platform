@@ -6,7 +6,7 @@
 
 **Region:** `ap-hyderabad-1` · **Object Storage namespace:** `axbak8qmhjek` (CLI: `oci os ns get`)
 
-**Current focus:** **S5–S6** — Celery smoke, admin/Flutter against staging API, MVP checklist. PM: [`STAGING_PENDING_CHECKLIST.md`](./project_pm/STAGING_PENDING_CHECKLIST.md).
+**Current focus:** **Prod build** — start [`PROD_IMPLEMENTATION_TRACKER.md`](./PROD_IMPLEMENTATION_TRACKER.md) after STG-GATE. Staging: [`STAGING_PENDING_CHECKLIST.md`](./project_pm/STAGING_PENDING_CHECKLIST.md). **Prod gates:** [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md).
 
 ---
 
@@ -22,8 +22,8 @@
 | GitHub **ci.yml** | **IN REPO** | arm64 gate; full pytest migrate TBD |
 | GitHub **deploy-staging.yml** | **DONE (operational)** | Self-hosted migrate on `dev` — [`STAGING_DEPLOY_PIPELINE.md`](./STAGING_DEPLOY_PIPELINE.md) |
 | GitHub **infra-terraform-staging.yml** | **IN REPO** | Optional plan on PR; **apply stays local** |
-| Terraform production (5-node) | **NOT STARTED** | After STG-S6 |
-| Ansible (PG/Redis/app) | **NOT STARTED** | Post-S3 scripts / playbooks |
+| Terraform production (5-node) | **IN REPO (not applied)** | Module [`prod_fleet`](../../infra/oci/terraform/modules/prod_fleet) + env [`production`](../../infra/oci/terraform/environments/production) — [`OCI_PROD_TERRAFORM.md`](./OCI_PROD_TERRAFORM.md) · CI: `infra-terraform-prod.yml` |
+| Ansible (PG/Redis/app) | **NOT STARTED** | Role map: same doc §3 |
 
 ---
 
@@ -136,11 +136,12 @@ Remove scheduled task: `Unregister-ScheduledTask -TaskName ManaGuruji-StagingTer
 
 | Step | Status |
 |------|--------|
-| Prod compartment `mana-guruji-production` (same CLI pattern as staging) | ☐ | [`OCI_COMPARTMENTS.md`](./OCI_COMPARTMENTS.md) |
-| Prod VCN `10.50.0.0/16` + 5-node fleet | ☐ |
-| `app-1`, `app-2`, `db-1`, `db-2`, `cache-1` | ☐ |
-| NLB + DNS | ☐ |
-| Terraform `environments/production/` | ☐ NOT STARTED |
+| Prod compartment `mana-guruji-production` | ☑ **2026-11-30** | OCID `ocid1.compartment.oc1..aaaaaaaaxwhg7s53pft6uq5rdtdwl5hvk7te5b7rcesf3fylrviliszvchsa` |
+| Prod VCN + fleet | **Phase C 2026-12-01** — 5× A1 **Running** (`mana-guruji-production`); IPs in [`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md); budget **Managuruji-Budget** SGD 200 / alert 150 |
+| `app-1`, `app-2`, `db-1`, `db-2`, `cache-1` | ☑ **5× Running** 2026-12-01 |
+| Data stack **D2 etcd** (app-1, app-2, cache-1) | ☑ **2026-12-02** — v3.5.16; 3/3 healthy; PM **PRD-D2-001** |
+| Flexible LB + DNS | ☐ FLB coded **10 Mbps** cap; cert + DNS manual |
+| Terraform `environments/production/` | ☑ **IN REPO** — [`OCI_PROD_TERRAFORM.md`](./OCI_PROD_TERRAFORM.md) phased apply |
 
 ---
 
@@ -149,7 +150,7 @@ Remove scheduled task: `Unregister-ScheduledTask -TaskName ManaGuruji-StagingTer
 | Environment | Directory |
 |-------------|-----------|
 | Staging | [`infra/oci/terraform/environments/staging`](../../infra/oci/terraform/environments/staging) |
-| Production | *planned* `infra/oci/terraform/environments/production` |
+| Production | [`infra/oci/terraform/environments/production`](../../infra/oci/terraform/environments/production) |
 
 ---
 
@@ -157,6 +158,8 @@ Remove scheduled task: `Unregister-ScheduledTask -TaskName ManaGuruji-StagingTer
 
 | Date | Change |
 |------|--------|
+| 2026-12-02 | Prod **D2 etcd** operational (3 members); see `PROD_IMPLEMENTATION_TRACKER.md` |
+| 2026-11-30 | Production `prod_fleet` module + `environments/production`; `terraform validate` green; `OCI_PROD_TERRAFORM.md` |
 | 2026-10-16 | **S1** SSH from laptop complete; **S2** OL9/pip gate next |
 | 2026-10-16 | Staging `terraform apply` complete; inventory filled |
 | 2026-10-10 | Staging compartment `mana-guruji-staging` created |

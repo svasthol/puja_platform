@@ -1,0 +1,26 @@
+# Patroni-aware PostgreSQL writer on :5000 — identical on app-1 and app-2.
+# Replace <db-*-ip> with db private IPs.
+#
+# OL9 + systemd: keep global minimal (no daemon/chroot/pidfile/user — unit uses -Ws).
+
+global
+    maxconn     4000
+    user        haproxy
+    group       haproxy
+
+defaults
+    mode                    tcp
+    timeout connect         5s
+    timeout client          60s
+    timeout server          60s
+
+frontend pg_front
+    bind *:5000
+    default_backend pg_patroni
+
+backend pg_patroni
+    option httpchk GET /master
+    http-check expect status 200
+    default-server inter 3s fall 3 rise 2 on-marked-down shutdown-sessions
+    server db1 <db-1-private-ip>:5432 check port 8008
+    server db2 <db-2-private-ip>:5432 check port 8008

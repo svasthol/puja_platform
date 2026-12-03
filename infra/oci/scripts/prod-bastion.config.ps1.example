@@ -1,0 +1,13 @@
+# Copy to prod-bastion.config.ps1 (same folder; gitignored via local convention).
+# SESSION OCID (starts with ocid1.bastionsession...) — NOT the bastion resource OCID (ocid1.bastion...)
+# Bastion → Sessions → Active session → OCID, or copy SSH command from ⋮ menu.
+# New session after IP change, TTL expiry, or router reboot.
+
+$ProdBastionSessionOcid = "ocid1.bastionsession.oc1.ap-hyderabad-1.REPLACE_ME"
+$ProdSshPrivateKey      = "$env:USERPROFILE\.ssh\id_ed25519"
+$ProdSshUser            = "opc"
+$ProdBastionHost        = "host.bastion.ap-hyderabad-1.oci.oraclecloud.com"
+# Path on cache-1 for cache→app SSH (G2 deploy key)
+$ProdHopPrivateKeyOnCache = "~/.ssh/id_ed25519_prod_deploy"
+# Path on cache-1 for cache→db SSH (laptop private key; Phase D — remove after data stack build)
+# $ProdDbHopPrivateKeyOnCache = "~/.ssh/id_laptop_bootstrap"
