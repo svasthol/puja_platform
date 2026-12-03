@@ -15,6 +15,8 @@
 - OCI progress: [`OCI_INFRA_STATUS.md`](../OCI_INFRA_STATUS.md)
 - Code/tasks: [`STATUS.md`](../STATUS.md)
 - Prod cut order: [`OCI_PROD_APPLY_SHEET.md`](../OCI_PROD_APPLY_SHEET.md)
+- **Prod start / phases:** [`PROD_IMPLEMENTATION_TRACKER.md`](../PROD_IMPLEMENTATION_TRACKER.md)
+- Prod build bugs: [`PROD_BUILD_INCIDENTS.md`](../PROD_BUILD_INCIDENTS.md)
 
 ---
 

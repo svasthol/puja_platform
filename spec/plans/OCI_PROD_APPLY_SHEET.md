@@ -5,7 +5,7 @@
 
 **Repos:** Backend only — `puja_platform` ([Guruji](https://github.com/svasthol/Guruji.git)). Flutter is separate ([PujaPlatformFlutter](https://github.com/svasthol/PujaPlatformFlutter.git)).
 
-**Related:** [`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md) · [`OCI_INFRA_STATUS.md`](./OCI_INFRA_STATUS.md) · [PM Staging](./project_pm/Mana_Guruji_OCI_PM_Tracker_Staging.csv) · [PM Production](./project_pm/Mana_Guruji_OCI_PM_Tracker_Production.csv) · [`infra/oci/terraform/environments/staging`](../../infra/oci/terraform/environments/staging) · [`OCI_PROD_MANUAL_RUNBOOK.md`](./OCI_PROD_MANUAL_RUNBOOK.md).
+**Related:** [`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md) · [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) (P0 gates) · [`OCI_PROD_EXECUTION_CONFIDENCE.md`](./OCI_PROD_EXECUTION_CONFIDENCE.md) (IaC/Ansible path to max confidence) · [`OCI_INFRA_STATUS.md`](./OCI_INFRA_STATUS.md) · [PM Staging](./project_pm/Mana_Guruji_OCI_PM_Tracker_Staging.csv) · [PM Production](./project_pm/Mana_Guruji_OCI_PM_Tracker_Production.csv) · [`infra/oci/terraform/environments/staging`](../../infra/oci/terraform/environments/staging) · [`OCI_PROD_MANUAL_RUNBOOK.md`](./OCI_PROD_MANUAL_RUNBOOK.md).
 
 ---
 
@@ -25,14 +25,15 @@
 
 | # | Step | Mode | Where | Done |
 |---|------|------|-------|------|
+| 0.0 | **Cost guardrails** — Budget alert (e.g. ₹15k/mo), read [`OCI_COST_GUARDRAILS.md`](./OCI_COST_GUARDRAILS.md) G-COST-1..4 | **MANUAL** | OCI Budgets | ☐ |
 | 0.1 | Tenancy **home region** = `ap-hyderabad-1` | **MANUAL** | OCI Console | ☐ |
 | 0.1b | **Compartment** per env (`mana-guruji-staging` / `mana-guruji-production`) | **MANUAL** | OCI CLI or Console — [`OCI_COMPARTMENTS.md`](./OCI_COMPARTMENTS.md) | Staging ☑ · Prod ☐ |
-| 0.2 | VCN, public + private subnets, IGW, NAT, SGW, NSGs | **TERRAFORM** or **MANUAL** | OCI | ☐ |
-| 0.3 | Provision VMs per **[`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md)** / [`fleet.launch.yaml`](../../infra/oci/fleet.launch.yaml); fill inventory | **TERRAFORM** or **MANUAL** | OCI Compute | ☐ |
-| 0.4 | NLB → app nodes `:443` / `:80`; health check **`/health/live`** | **TERRAFORM** or **MANUAL** | OCI LB | ☐ |
-| 0.5 | Object Storage buckets: `kyc`, `catalog`, `pg-backups`; Vault secrets | **TERRAFORM** or **MANUAL** | OCI | ☐ |
+| 0.2 | VCN, public + private subnets, IGW, NAT, SGW, **NSGs** (**P0-NSG**: etcd **2379/2380**, **db-*↔db-* :5432/8008**, Patroni **db-*→etcd**, Redis **cache-1↔app-2**, **LB→app :8000 + :3000**) | **TERRAFORM** or **MANUAL** | OCI | ☐ |
+| 0.3 | Provision VMs per **[`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md)** / [`fleet.launch.yaml`](../../infra/oci/fleet.launch.yaml); **`fault_domain` per host** (**P0-FD**); fill inventory | **TERRAFORM** or **MANUAL** | OCI Compute | ☐ | 
+| 0.4 | Flexible LB (L7) HTTPS `:443`; **reserved public IP** (**P1-LB-IP**); **min=max=10 Mbps** (`OCI_COST_GUARDRAILS.md`); redirect → app `:8000`; health **`/health/live`** (**P0-LB-HC**) | **TERRAFORM** or **MANUAL** | OCI LB | ☐ |
+| 0.5 | Object Storage buckets: `kyc`, `catalog`, `pg-backups`; Vault secrets; **lifecycle on pg-backups** (`OCI_COST_GUARDRAILS.md` G-COST-3) | **TERRAFORM** or **MANUAL** | OCI | ☐ |
 | 0.5b | Object Storage **IAM**: prod compartment; group `mana-guruji-prod-api`; KYC private + catalog public-read policies — [`OCI_OBJECT_STORAGE_IAM.md`](./OCI_OBJECT_STORAGE_IAM.md) | **MANUAL** | OCI Policies | ☐ |
-| 0.6 | DNS: `api.<domain>`, `admin.<domain>` → NLB | **MANUAL** | OCI DNS or registrar | ☐ |
+| 0.6 | DNS: `api.<domain>`, `admin.<domain>` → Flexible LB | **MANUAL** | OCI DNS or registrar | ☐ |
 
 ---
 
@@ -40,10 +41,11 @@
 
 | # | Step | Mode | Where | Done |
 |---|------|------|-------|------|
-| 1.1 | Install PG16 + PostGIS on `db-1` / `db-2`; Patroni + etcd; HAProxy on app nodes (`:5000` primary) | **ANSIBLE** / **MANUAL** | `db-*`, `app-*` | ☐ |
-| 1.2 | Install Redis + Sentinel on app/cache nodes; AOF | **ANSIBLE** / **MANUAL** | `cache-1`, `app-*` | ☐ |
+| 1.0 | **etcd** 3-node on app-1, app-2, cache-1 ([`PROD_D2_ETCD_CANONICAL.md`](./PROD_D2_ETCD_CANONICAL.md)) | **MANUAL** | cache-1 orchestrator | ☑ **2026-12-02** |
+| 1.1 | Install PG16 + PostGIS on `db-1` / `db-2`; Patroni (+etcd client); HAProxy on app nodes (`:5000` primary) | **ANSIBLE** / **MANUAL** | `db-*`, `app-*` | ☐ |
+| 1.2 | Redis **primary** on `cache-1` — Docker `redis:7.2-alpine` ([`OCI_REDIS_DOCKER_PROD.md`](./OCI_REDIS_DOCKER_PROD.md)); replica on `app-2`; Sentinel triad | **MANUAL** | `cache-1`, `app-*` | ☐ |
 | 1.3 | Install **PgBouncer** (transaction mode) on **app-1** and **app-2** | **ANSIBLE** / **MANUAL** | `app-*` | ☐ |
-| 1.4 | pgBackRest → Object Storage; first full backup | **MANUAL** | `cache-1` or db | ☐ |
+| 1.4 | pgBackRest → Object Storage; first full backup; **P1-RESTORE** restore drill to scratch before cut | **MANUAL** | `cache-1` | ☐ |
 
 ---
 
@@ -80,13 +82,11 @@ bash scripts/bootstrap.sh
 
 | # | Step | Mode | Connection | Done |
 |---|------|------|------------|------|
-| 3.1 | `alembic upgrade head` (001–011) | **MANUAL** then **CI** | **`puja_migrate`** or superuser via **:5000** | ☐ |
-| 3.2 | `python scripts/apply_migration_012.py` … `027.py` | **MANUAL** then **CI** | Same | ☐ |
-| 3.3 | `python scripts/apply_migrations_028_032.py` | **MANUAL** then **CI** | Same | ☐ |
-| 3.4 | `python scripts/apply_grants.py` | **MANUAL** then **every deploy** | Superuser or role that can run grants SQL | ☐ |
-| 3.5 | `python scripts/check_tds_readiness.py --strict` | **MANUAL** | Migrate URL | ☐ |
-| 3.6 | Catalog / Hyderabad seed (`bootstrap_catalog.py`, ops data) | **MANUAL** | Per [`CATALOG_SYNC.md`](./CATALOG_SYNC.md) | ☐ |
-| 3.7 | `python scripts/bootstrap_admin.py` + `TOTP_ENC_KEYS` in Vault | **MANUAL** | Superuser / admin URL | ☐ |
+| 3.1 | **`bash scripts/migrate.sh`** — SSOT: `alembic upgrade head` + `run_sql_migrations.py` (manifest through **`041`**) + `apply_grants.py` | **MANUAL** then **CI** | **`puja_migrate`** via **HAProxy :5000** (set `DATABASE_MIGRATE_URL` / admin URL in env) | ☐ |
+| 3.2 | Verify manifest: `python scripts/sql_migrate_manifest.py` (must list through `apply_migration_041.py`) | **MANUAL** | Same host | ☐ |
+| 3.3 | `python scripts/check_tds_readiness.py --strict` | **MANUAL** | After 3.1 | ☐ |
+| 3.4 | Catalog / Hyderabad seed (`bootstrap_catalog.py`, ops data) | **MANUAL** | Per [`CATALOG_SYNC.md`](./CATALOG_SYNC.md) | ☐ |
+| 3.5 | `python scripts/bootstrap_admin.py` + `TOTP_ENC_KEYS` in Vault | **MANUAL** | Superuser / admin URL | ☐ |
 
 **Important:** Migrations must **not** use PgBouncer `:6432`. Use **HAProxy → primary :5000** (see plan `migrate.sh`).
 
@@ -98,10 +98,11 @@ bash scripts/bootstrap.sh
 |---|------|------|-------|------|
 | 4.1 | Render secrets to `/etc/mana-guruji/api.env` from Vault | **MANUAL** / **ANSIBLE** | `app-*` | ☐ |
 | 4.2 | Runtime **`DATABASE_URL`** = `postgresql+psycopg://puja_app:…@127.0.0.1:6432/Mana_Guruji` (PgBouncer local) | **MANUAL** | `api.env` | ☐ |
-| 4.3 | Deploy API + workers + beat (Podman quadlets or systemd) | **CI** / **MANUAL** | `app-*` | ☐ |
-| 4.4 | **NLB TLS** → app nodes **`:8000` (uvicorn)** — **no nginx on prod app VMs** | **MANUAL** / **ANSIBLE** | `app-*` | ☐ |
+| 4.3 | Deploy API + workers + beat — **MVP: systemd + venv** (staging pattern); OCIR/quadlets = Phase 8 (**P0** punch-list) | **CI** / **MANUAL** | `app-*` | ☐ |
+| 4.4 | **Flexible LB (L7) terminates TLS** → app nodes **`:8000` (uvicorn)** — **no nginx on prod app VMs** | **MANUAL** / **ANSIBLE** | `app-*` | ☐ |
 | 4.5 | Razorpay / Setu webhook URLs → public `https://api.<domain>/...` | **MANUAL** | Vendor dashboards | ☐ |
 | 4.6 | `GET https://api.<domain>/health` → ok; `sweep_age_seconds` sane | **MANUAL** | curl / monitor | ☐ |
+| 4.7 | **WAF** policy attached to Flexible LB (manual); detection → enforce | **MANUAL** | See [`WAF_EDGE_TRAFFIC.md`](./WAF_EDGE_TRAFFIC.md) | ☐ |
 
 **G1 (PgBouncer):** App image must include `prepare_threshold=None` on engine + `get_connection()` (shipped in repo).
 
@@ -111,8 +112,8 @@ bash scripts/bootstrap.sh
 
 | # | Step | Mode | Notes | Done |
 |---|------|------|-------|------|
-| 5.1 | GitHub Environment **`production`**: secrets `DATABASE_URL` (PgBouncer), `DATABASE_ADMIN_URL` (primary :5000) | **MANUAL** | For `deploy_preflight_live.py` | ☐ |
-| 5.2 | Run **`deploy-prod.yml`** workflow_dispatch | **CI** | Repo preflight + live preflight | ☐ |
+| 5.1 | GitHub Environment **`production`**: secrets only if **self-hosted prod runner** in VCN ([`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) **P0-CI**) | **MANUAL** | Do not use hosted-runner `preflight-live` against private `:5000` | ☐ |
+| 5.2 | Run **`deploy-prod.yml`** workflow_dispatch | **CI** | Repo preflight always; live preflight only with runner/tunnel | ☐ |
 | 5.3 | Future: image digest promote + rolling restart | **CI** | Placeholder deploy job today | ☐ |
 
 ---
@@ -122,7 +123,7 @@ bash scripts/bootstrap.sh
 | # | Step | Mode | Repo | Done |
 |---|------|------|------|------|
 | 6.1 | OpenAPI sync → Flutter; prod `API_BASE_URL` | **MANUAL** | PujaPlatformFlutter | ☐ |
-| 6.2 | Admin UI deploy + `ALLOWED_ORIGINS` | **MANUAL** / **CI** | Guruji `admin_ui/` | ☐ |
+| 6.2 | Admin UI on **`app-1`/`app-2`** (`mana-guruji-admin.service`, `:3000`); LB rule `admin.<domain>`; `ALLOWED_ORIGINS` (**P0-ADM**) | **MANUAL** / **CI** | Guruji `admin_ui/` | ☐ |
 | 6.3 | Device smoke F5/F6 on **staging** then prod | **MANUAL** | [`MVP_GO_NO_GO_CHECKLIST.md`](./MVP_GO_NO_GO_CHECKLIST.md) | ☐ |
 
 ---
@@ -134,7 +135,7 @@ bash scripts/bootstrap.sh
 | D.1 | `deploy-prod.yml` preflight (repo + live) | **CI** | Fails if G1/G2 code or DB roles missing |
 | D.2 | `migrate.sh` as **`puja_migrate`** via **:5000** | **CI** / **MANUAL** | Not through PgBouncer |
 | D.3 | `python scripts/apply_grants.py` | **CI** / **MANUAL** | Every deploy |
-| D.4 | Rolling restart API/workers (NLB drain) | **CI** / **MANUAL** | Per plan |
+| D.4 | Rolling restart API/workers (Flexible LB backend drain) | **CI** / **MANUAL** | Per plan |
 | D.5 | Smoke: `/health`, one booking path | **MANUAL** | Optional automated |
 
 **Do not re-run `bootstrap.sh` on every deploy** — only **D.2–D.4**.

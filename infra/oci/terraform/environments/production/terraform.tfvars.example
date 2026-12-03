@@ -1,0 +1,30 @@
+# Copy to terraform.tfvars (gitignored). Fleet: infra/oci/fleet.launch.yaml
+# Auth: infra/oci/scripts/Set-OciConfig.ps1 exports TF_VAR_* for API user.
+
+region = "ap-hyderabad-1"
+
+# mana-guruji-production compartment OCID
+compartment_id = "ocid1.compartment.oc1..aaaaaaaaEXAMPLE"
+
+ssh_public_key = "ssh-ed25519 AAAA... opc"
+
+# Prefer empty + OCI Bastion. If jumping via app-1 public IP:
+# assign_public_ip_app_1 = true
+# ssh_ingress_cidrs = ["203.0.113.10/32"]
+ssh_ingress_cidrs = []
+
+# Phased apply (recommended first cut):
+# enable_network = true
+# enable_object_storage_buckets = true
+# enable_compute = false
+# enable_load_balancer = false
+# Then: enable_compute = true, apply, then enable_load_balancer = true + lb_certificate_id
+
+# lb_certificate_id = "ocid1.certificate.oc1..."
+
+# G-COST-3: object lifecycle on pg-backups (must be >= pgBackRest restore window you need)
+# pg_backups_retention_days = 35
+
+# P1-JUMP — after compute (see spec/plans/PROD_BASTION_SETUP.md)
+# enable_bastion = true
+# bastion_client_cidr_allow_list = ["203.0.113.10/32"]

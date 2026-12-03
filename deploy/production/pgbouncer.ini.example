@@ -1,0 +1,16 @@
+# Example — /etc/pgbouncer/pgbouncer.ini on app-1 and app-2
+# Pool to local HAProxy only (migrations bypass PgBouncer — use :5000).
+
+[databases]
+Mana_Guruji = host=127.0.0.1 port=5000 dbname=Mana_Guruji
+
+[pgbouncer]
+listen_addr = 127.0.0.1
+listen_port = 6432
+auth_type = md5
+auth_file = /etc/pgbouncer/userlist.txt
+pool_mode = transaction
+max_client_conn = 200
+default_pool_size = 25
+server_reset_query = DISCARD ALL
+admin_users = postgres
