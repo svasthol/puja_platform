@@ -5,9 +5,16 @@
 
 **Repo today:** Application is **OCI-ready** (Linux, Postgres+PostGIS, Redis, Celery, S3 API). **Compute SSOT:** [`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md) + [`infra/oci/fleet.launch.yaml`](../../infra/oci/fleet.launch.yaml). **CI map:** [`.github/OCI_CI_CD.md`](../../.github/OCI_CI_CD.md). Terraform/Ansible modules are still to be added under `infra/oci/`.
 
+> **Legacy / conceptual doc — not concrete prod SSOT**  
+> §1 **Tier A/B** tables are **pre–Option B** architecture thinking (e.g. single 4 OCPU VM). **For production implementation**, every concrete value defers to:  
+> **`fleet.launch.yaml`** + [`OCI_COMPUTE_FLEET.md`](./OCI_COMPUTE_FLEET.md) (5-node fleet) · [`OCI_PROD_APPLY_SHEET.md`](./OCI_PROD_APPLY_SHEET.md) · [`OCI_PROD_MANUAL_RUNBOOK.md`](./OCI_PROD_MANUAL_RUNBOOK.md) · [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md) · [`OCI_COST_GUARDRAILS.md`](./OCI_COST_GUARDRAILS.md).  
+> **Do not** wire prod from this file alone. Known mismatches below: DB name **`puja_platform`** → use **`Mana_Guruji`**; runtime DB **`:5432`** → use **PgBouncer `:6432`**; LB health **`/health`** vs SSOT **`/health/live`**; tier cost **₹15k–40k** → use cost guardrails doc, not §1 pricing.
+
 ---
 
 ## 1. Choose a tier
+
+*Historical comparison only. **Chosen launch:** Option B 5-node fleet — see compute SSOT; skip Tier A single-VM for prod.*
 
 | | **Tier A — Ship (MVP)** | **Tier B — High-end (recommended at scale)** |
 |---|-------------------------|-----------------------------------------------|
@@ -95,8 +102,8 @@ flowchart TB
 ## 4. Network & security (both tiers)
 
 1. **VCN:** public subnet (LB only) + private subnets (app, data, panchangam).
-2. **Security lists / NSGs:**
-   - LB → app **`:8000` (uvicorn)**. **Staging:** nginx **`:443` → `:8000`** on `stg-aio-1` only. **Prod:** NLB TLS — **no nginx on app nodes**.
+2. **Security lists / NSGs:** Canonical prod table — [`OCI_PROD_MANUAL_RUNBOOK.md`](./OCI_PROD_MANUAL_RUNBOOK.md) §2 (**P0-NSG**: etcd **2380**, Patroni **db-*→2379**, Redis **cache-1↔app-2**).
+   - LB → app **`:8000` (uvicorn)**. **Staging:** nginx **`:443` → `:8000`** on `stg-aio-1` only. **Prod:** Flexible LB (L7) terminates TLS — **no nginx on app nodes**.
    - App → Postgres `:5432`, Redis `:6379`.
    - App → panchangam **private IP** `:3001` only.
    - **No** public IP on Postgres, Redis, or panchangam.
@@ -113,7 +120,7 @@ Copy-paste from [`celery_app.py`](../../app/workers/celery_app.py) and [`CURSOR_
 | Process | Command (prod) |
 |---------|----------------|
 | API | `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2` *(or gunicorn `uvicorn.workers.UvicornWorker`)* |
-| Celery worker | `celery -A app.workers.celery_app worker -l info -Q sweep,dispatch,refund,notifications` |
+| Celery worker | **Prod split:** `deploy/systemd/mana-guruji-celery-worker-{critical,money,notify}.service` — money = `-Q refund,reconcile` (**required** — beat enqueues `payment_reconcile` every 2m). **Staging/dev all-in-one:** `-Q sweep,dispatch,refund,reconcile,notifications` (see `app/workers/celery_app.py` module doc) |
 | Celery beat | `celery -A app.workers.celery_app beat -l info` — **single instance globally** |
 | Panchangam (optional) | `telugu-panchangam-app` Node `:3001` on private host |
 | Admin UI | `npm run build && npm run start` (or export static to Object Storage) |
@@ -146,17 +153,15 @@ Register **public URLs** with Razorpay and Setu before go-live.
 
 ## 7. Database bootstrap (every new environment)
 
-Run once from laptop or CI jump box with superuser URL — full chain in [`MVP_GO_NO_GO_CHECKLIST.md`](./MVP_GO_NO_GO_CHECKLIST.md) §C:
+Run once from jump host in VCN — full chain in [`MVP_GO_NO_GO_CHECKLIST.md`](./MVP_GO_NO_GO_CHECKLIST.md) §C:
 
-1. `alembic upgrade head` (001–011).
-2. `python scripts/apply_migration_012.py` … `027`.
-3. `python scripts/apply_migrations_028_032.py` (028–034).
-4. `bootstrap_puja_app_role.py` + `apply_grants.py`.
-5. Seed: catalogue / service areas / RM (`bootstrap_catalog.py`, ops scripts).
-6. `bootstrap_admin.py`.
-7. `python scripts/check_tds_readiness.py --strict` on **clean** DB.
+1. `bash scripts/bootstrap.sh` (new DB only).
+2. `bash scripts/migrate.sh` (Alembic 001–011 + SQL **012–041** + grants).
+3. Seed: catalogue / service areas / RM (`bootstrap_catalog.py`, ops scripts).
+4. `bootstrap_admin.py`.
+5. `python scripts/check_tds_readiness.py --strict` on **clean** DB.
 
-**Every deploy:** `python scripts/apply_grants.py`.
+**Every deploy:** `bash scripts/migrate.sh` (not hosted-runner against private `:5000` until **P0-CI** wired).
 
 ---
 
@@ -215,7 +220,7 @@ Run once from laptop or CI jump box with superuser URL — full chain in [`MVP_G
 
 - **Tier A** can run **~₹15k–40k/month** OCI (single VM + small DB VM + LB + storage) depending on shape — order-of-magnitude only.
 - **Tier B** adds LB compute, redundant API, managed cache, backup storage.
-- **Largest launch risks** are not OCI: **DLT SMS**, **Razorpay webhook TLS**, **single Celery beat**, **PostGIS on wrong Postgres offering**, and **forgetting migrations 012–034** after Alembic.
+- **Largest launch risks** are not OCI: **DLT SMS**, **Razorpay webhook TLS**, **single Celery beat**, **PostGIS on wrong Postgres offering**, and **forgetting migrations 012–041** after Alembic (use **`migrate.sh`**, not 028–032 alone).
 
 ---
 

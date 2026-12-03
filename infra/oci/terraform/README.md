@@ -1,6 +1,6 @@
 # Terraform — OCI (Mana Guruji)
 
-**Fleet SSOT:** [`spec/plans/OCI_COMPUTE_FLEET.md`](../../../spec/plans/OCI_COMPUTE_FLEET.md) · [`fleet.launch.yaml`](../fleet.launch.yaml)  
+**Fleet SSOT:** [`spec/plans/OCI_COMPUTE_FLEET.md`](../../../spec/plans/OCI_COMPUTE_FLEET.md) · [`fleet.launch.yaml`](../fleet.launch.yaml) · **Architecture:** [`spec/plans/OCI_PROD_ARCHITECTURE.md`](../../../spec/plans/OCI_PROD_ARCHITECTURE.md)  
 **IaC status tracker:** [`spec/plans/OCI_INFRA_STATUS.md`](../../../spec/plans/OCI_INFRA_STATUS.md)  
 **Local auth:** [`LOCAL_OCI_SETUP.md`](../LOCAL_OCI_SETUP.md)
 
@@ -10,7 +10,23 @@
 |------|---------|
 | [`environments/staging/`](./environments/staging/) | **`stg-aio-1`** — VCN + public subnet + A1 instance (OL9 aarch64) |
 | [`modules/staging_stack/`](./modules/staging_stack/) | Reusable staging network + compute |
-| `environments/production/` | *Planned* — 5-node Option B |
+| [`environments/production/`](./environments/production/) | **5-node Option B** — [`modules/prod_fleet`](./modules/prod_fleet/) — apply [`spec/plans/OCI_PROD_TERRAFORM.md`](../../../spec/plans/OCI_PROD_TERRAFORM.md) |
+| [`modules/prod_fleet/`](./modules/prod_fleet/) | VCN, NSG, compute, FLB (10 Mbps cap), buckets |
+
+## Quick start (production — plan only until STG-GATE)
+
+```powershell
+cd infra\oci\scripts
+. .\Set-OciConfig.ps1
+cd ..\terraform\environments\production
+copy terraform.tfvars.example terraform.tfvars
+terraform init
+terraform validate
+# Phase A: enable_compute=false, enable_load_balancer=false
+terraform plan
+```
+
+See [`spec/plans/OCI_PROD_TERRAFORM.md`](../../../spec/plans/OCI_PROD_TERRAFORM.md).
 
 ## Quick start (staging)
 
