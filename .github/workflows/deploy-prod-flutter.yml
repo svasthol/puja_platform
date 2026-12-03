@@ -1,0 +1,77 @@
+# Mobile client deploy — separate repo (PujaPlatformFlutter). Backend workflow triggers or documents handoff.
+# Does not run from puja_platform paths; use after API URL / OpenAPI stable on prod.
+name: Deploy Flutter (mobile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: Flutter repo branch or tag
+        default: main
+      channel:
+        description: Distribution target
+        type: choice
+        options:
+          - internal_apk
+          - play_store_internal
+          - app_store_testflight
+        default: internal_apk
+      trigger_remote_workflow:
+        description: Dispatch PujaPlatformFlutter workflow if configured
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  preflight:
+    name: Preflight (OpenAPI + API health)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: API reachability
+        env:
+          PROD_API_BASE: ${{ vars.PROD_API_BASE_URL || 'https://api.managuruji.in' }}
+        run: |
+          curl -fsS "${PROD_API_BASE}/health/live"
+          curl -fsS "${PROD_API_BASE}/openapi.json" -o /tmp/openapi.json
+          test -s /tmp/openapi.json
+          echo "API OK — sync Flutter client before store upload."
+
+  dispatch-flutter-repo:
+    name: Trigger Flutter repo workflow
+    needs: [preflight]
+    if: inputs.trigger_remote_workflow && vars.FLUTTER_DEPLOY_WORKFLOW != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: repository_dispatch (GitHub API)
+        env:
+          GH_TOKEN: ${{ secrets.FLUTTER_REPO_DISPATCH_TOKEN }}
+          FLUTTER_REPO: ${{ vars.FLUTTER_REPO || 'svasthol/PujaPlatformFlutter' }}
+          WORKFLOW: ${{ vars.FLUTTER_DEPLOY_WORKFLOW }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN}" || -z "${WORKFLOW}" ]]; then
+            echo "FLUTTER_REPO_DISPATCH_TOKEN and FLUTTER_DEPLOY_WORKFLOW required."
+            exit 1
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${FLUTTER_REPO}/actions/workflows/${WORKFLOW}/dispatches" \
+            -d "{\"ref\":\"${{ inputs.git_ref }}\",\"inputs\":{\"channel\":\"${{ inputs.channel }}\"}}"
+          echo "Dispatched workflow ${WORKFLOW} on ${FLUTTER_REPO}"
+
+  manual-instructions:
+    name: Manual build checklist
+    needs: [preflight]
+    if: always() && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "1. Update API_BASE_URL in Flutter flavors for prod."
+          echo "2. dart run build_runner if OpenAPI client changed."
+          echo "3. Build signed APK/AAB or iOS archive per store policy."
+          echo "4. See spec/MOBILE_FLUTTER.md and repo PujaPlatformFlutter CI."
