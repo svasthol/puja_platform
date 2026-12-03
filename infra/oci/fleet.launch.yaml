@@ -24,9 +24,11 @@ environments:
         role: app
         ocpu: 2
         memory_gb: 12
+        fault_domain: FAULT-DOMAIN-2  # P0-FD — see spec/plans/OCI_PRE_GOLIVE_PUNCHLIST.md
         assign_public_ip: optional
         services:
           - fastapi
+          - admin_ui              # Next.js :3000 — LB host rule admin.<domain>
           - celery_worker
           - celery_redbeat
           - pgbouncer
@@ -37,9 +39,11 @@ environments:
         role: app
         ocpu: 2
         memory_gb: 12
+        fault_domain: FAULT-DOMAIN-3
         assign_public_ip: optional
         services:
           - fastapi
+          - admin_ui
           - celery_worker
           - pgbouncer
           - haproxy_pg
@@ -50,6 +54,7 @@ environments:
         role: database
         ocpu: 2
         memory_gb: 12
+        fault_domain: FAULT-DOMAIN-1
         subnet: data-private
         block_volumes:
           - size_gb: 100
@@ -64,6 +69,7 @@ environments:
         role: database
         ocpu: 2
         memory_gb: 12
+        fault_domain: FAULT-DOMAIN-2
         subnet: data-private
         block_volumes:
           - size_gb: 100
@@ -78,12 +84,14 @@ environments:
         role: cache
         ocpu: 1
         memory_gb: 6
+        fault_domain: FAULT-DOMAIN-1  # P0-FD: etcd/Sentinel triad + Redis primary — not same FD as replica (app-2)
         subnet: data-private
         services:
           - redis_primary
           - etcd
           - sentinel
           - pgbackrest
+          - github_actions_runner   # P0-CI orchestrator — SSH deploy to app-* ; see PROD_DEPLOY_PIPELINE.md
 
   staging:
     always_on: true
@@ -102,10 +110,14 @@ environments:
           - celery_redbeat
 
 load_balancer:
-  type: network_load_balancer
+  type: flexible_load_balancer   # OCI L7 Load Balancer (terminates TLS); NOT the L4 Network LB
+  shape: flexible
+  shape_min_mbps: 10             # 10 Mbps shape is Always Free (single instance)
+  shape_max_mbps: 10             # COST: min MUST equal max unless ticket — see spec/plans/OCI_COST_GUARDRAILS.md
   backends: [app-1, app-2]
-  listener_ports: [443, 80]
-  # TLS terminates at NLB; forward to app uvicorn :8000 — no nginx on prod app nodes.
+  listener_ports: [443, 80]      # 443 HTTPS listener (TLS terminates here); 80 redirects to 443
+  # TLS terminates at the Flexible LB (L7); forward HTTP to app uvicorn :8000 — no nginx on prod app nodes.
+  backend_protocol: HTTP
   backend_port: 8000
   health_check:
     path: /health/live
@@ -126,6 +138,17 @@ software:
   postgresql: "16"
   postgis_min: "3.4"
   redis: "7"
+  redis_primary_runtime: docker          # cache-1 only — see spec/plans/OCI_REDIS_DOCKER_PROD.md
+  redis_docker_image: redis:7.2-alpine   # Docker Verified Publisher; pin — not 7.4+ without license review
+
+cost_guardrails:
+  # SSOT for billing blast-radius — full policy: spec/plans/OCI_COST_GUARDRAILS.md
+  lb_bandwidth_max_mbps: 10          # never 8000 without finance sign-off
+  object_storage_lifecycle: required # prod pg-backups bucket before first backup
+  db_block_volume_vpus: 10         # balanced; no UHP without load test
+  budget_alert_inr_monthly: 15000  # OCI Budget — compartment mana-guruji-production
+  egress_free_tier_tb_month: 10
+  waf_requests_free_million_month: 10
 
 ci_cd:
   container_platform: linux/arm64

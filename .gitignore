@@ -19,12 +19,15 @@ firebase-service-account.json
 
 # Terraform (local secrets + state)
 **/terraform.tfvars
+**/prod-bastion.config.ps1
 **/developer.auto.tfvars.json
 **/.terraform/
 **/*.tfstate
 **/*.tfstate.*
 **/crash.log
 **/retry-apply.log
+**/terraform/environments/production/logs/
+**/*.tfplan
 **/task-run.log
 **/crash.*.log
 **/override.tf

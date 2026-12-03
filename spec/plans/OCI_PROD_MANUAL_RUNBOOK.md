@@ -24,7 +24,7 @@ Copy from [`OCI_COMPUTE_FLEET.md` § Inventory](./OCI_COMPUTE_FLEET.md) or fill 
 | cache-1 | | | data-private | opc | A1 1/6 | |
 | bastion (optional) | | | public | opc | | |
 
-**DNS (manual):** `api.<domain>` → NLB · `admin.<domain>` → NLB or Object Storage.
+**DNS (manual):** `api.<domain>` → Flexible LB · `admin.<domain>` → Flexible LB or Object Storage.
 
 ---
 
@@ -33,22 +33,31 @@ Copy from [`OCI_COMPUTE_FLEET.md` § Inventory](./OCI_COMPUTE_FLEET.md) or fill 
 Execute in order:
 
 1. **VCN** `mana-guruji-prod` — CIDR e.g. `10.50.0.0/16`.
-2. **Subnets:** `public` (NLB), `app-private`, `data-private` (no internet ingress).
+2. **Subnets:** `public` (Flexible LB), `app-private`, `data-private` (no internet ingress).
 3. **IGW** on public; **NAT** on private subnets for egress (Razorpay, FCM, SMS).
 4. **Service Gateway** for Object Storage (backup upload without public egress).
-5. **NSGs** (minimum rules):
+5. **NSGs** (minimum rules — gate **P0-NSG** in [`OCI_PRE_GOLIVE_PUNCHLIST.md`](./OCI_PRE_GOLIVE_PUNCHLIST.md)):
 
 | From | To | Ports | Purpose |
 |------|-----|-------|---------|
-| NLB | app-1, app-2 | 443, 80 | HTTPS |
-| app-* | db-1, db-2 | 5432 | Postgres (Patroni) |
-| app-* | db-* | 8008 | Patroni REST (if used) |
-| app-* | cache-1, app-2 | 6379 | Redis |
-| app-*, cache-1 | app-*, cache-1 | 2379 | etcd |
-| app-*, cache-1 | all redis/sentinel hosts | 26379 | Sentinel |
+| Flexible LB | app-1, app-2 | 8000 | API HTTP (TLS terminated at LB) |
+| Flexible LB | app-1, app-2 | 3000 | **Admin UI** (LB host rule `admin.<domain>`) |
+| app-* | db-1, db-2 | 5432 | Postgres (app / PgBouncer path via HAProxy) |
+| db-1 | db-2 | 5432 | Patroni **streaming replication** (and reverse after failover) |
+| db-2 | db-1 | 5432 | Patroni streaming replication |
+| db-1 | db-2 | 8008 | Patroni REST (membership / health) |
+| db-2 | db-1 | 8008 | Patroni REST |
+| app-* | db-* | 8008 | Patroni REST (if used from app tier) |
+| db-* | app-1, app-2, cache-1 | 2379 | Patroni → etcd (DCS client) |
+| app-1, app-2, cache-1 | app-1, app-2, cache-1 | 2379 | etcd client API |
+| app-1, app-2, cache-1 | app-1, app-2, cache-1 | 2380 | **etcd peer** (raft — required for quorum) |
+| app-* | cache-1, app-2 | 6379 | Redis clients |
+| cache-1 | app-2 | 6379 | Redis replication / promotion (both directions after failover) |
+| app-2 | cache-1 | 6379 | Redis replication / promotion |
+| app-*, cache-1 | app-1, app-2, cache-1 | 26379 | Sentinel |
 | app-1, app-2 | each other | 5000 | HAProxy PG routing |
 | app-* | localhost | 6432 | PgBouncer (local only) |
-| Operators | bastion | 22 | SSH |
+| Operators | OCI Bastion or jump host | 22 | SSH (**P1-JUMP** — prefer Bastion over public IP on app-1) |
 
 6. **No public IP** on `db-*`, `cache-1`.
 
@@ -99,17 +108,21 @@ sudo dnf -y install postgresql16-server postgresql16-contrib postgis34_16
 4. **db-1:** initialize cluster; **db-2:** join as replica.
 5. Verify: `patronictl list` shows one leader, one replica.
 6. **Do not** expose `:5432` to the internet.
+7. **pgBackRest WAL archive on the Patroni primary (required):** On whichever node is **leader**, set PostgreSQL `archive_mode = on` and  
+   `archive_command = 'pgbackrest --stanza=mana-guruji archive-push %p'`  
+   Upload uses **Service Gateway** to `mana-guruji-prod-pg-backups` — **not** via `cache-1`. If FD-1 fails and `db-2` promotes, archives must continue from the **new primary** without depending on `cache-1`.
+8. Install **pgBackRest** on **both** `db-*` nodes (same stanza/config); run `pgbackrest stanza-create` / `check` from the current primary after Patroni is healthy.
 
 **Superuser:** set `postgres` password; store in **OCI Vault** (`DATABASE_SUPERUSER`).
 
 ---
 
-### 3.3 `cache-1` — Redis primary + Sentinel + pgBackRest
+### 3.3 `cache-1` — Redis primary (Docker) + Sentinel + optional pgBackRest cron
 
-1. Install **Redis 7**; enable **AOF** (`appendonly yes`).
+1. **Redis 7.2** via **Docker CE** + pinned image (`redis:7.2-alpine`) — [`OCI_REDIS_DOCKER_PROD.md`](./OCI_REDIS_DOCKER_PROD.md) + `deploy/production/install_redis_docker_cache1.sh` (not `dnf install redis`; OL9 `docker` package is not Docker CE — staging lesson **L9**).
 2. Install **Sentinel** (same host or co-located); seed monitor for master on `cache-1`.
 3. Install **etcd** member (3-node quorum with etcd on app-1, app-2, cache-1 — or your chosen layout).
-4. Install **pgBackRest**; configure stanza → **Object Storage** S3-compatible endpoint; run first `backup` / `check`.
+4. **Optional scheduled backups here:** `pgbackrest backup` cron on `cache-1` is allowed for full/incremental jobs **if** stanza points at the same Object Storage bucket — but **WAL `archive-push` must run on the Patroni primary** (§3.2 step 7), not routed through this host. Prefer primary-driven archive + cron backup from primary or a dedicated job that targets the **current** leader via HAProxy `:5000` only when documented. After first backup: **P1-RESTORE** drill per punch list.
 
 ---
 
@@ -133,7 +146,7 @@ sudo dnf -y install postgresql16-server postgresql16-contrib postgis34_16
 **nginx (staging only — not on prod `app-*`):**
 
 - Install on **`stg-aio-1`** only: TLS (Let’s Encrypt or OCI Certificates via OCI DNS), proxy **`:443` → `127.0.0.1:8000`**.
-- Production: **OCI NLB** terminates TLS and forwards to uvicorn **`:8000`** — do **not** install nginx on prod app nodes.
+- Production: **OCI Flexible Load Balancer (L7)** terminates TLS and forwards HTTP to uvicorn **`:8000`** — do **not** install nginx on prod app nodes.
 
 **Clone repo** (both app nodes):
 
@@ -145,7 +158,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**Celery:** workers on both nodes; **exactly one** RedBeat/beat process globally (typically **app-1** only).
+**Celery (prod):** install **`mana-guruji-celery-worker-{critical,money,notify}.service`** on both app nodes (money **must** include **`reconcile`**). **RedBeat / beat:** **one leader** — default **`mana-guruji-celery-beat.service` on app-1 only**. **Beat failover:** if app-1 is unreachable, `systemctl stop` beat on app-1 (when recovered) and `systemctl start mana-guruji-celery-beat` on **app-2**; never run beat on both. After Redis failover, restart workers + whichever node hosts beat.
+
+**Celery (staging reference):** single `mana-guruji-celery-worker.service` — `-Q sweep,dispatch,refund,reconcile,notifications` (see `deploy/systemd/`).
 
 ---
 
@@ -175,10 +190,9 @@ bash scripts/bootstrap.sh
 **Schema (once, then every release via CI):**
 
 ```bash
-export DATABASE_URL='postgresql://puja_migrate:SECRET@<host>:5000/Mana_Guruji'
-alembic upgrade head
-# 012–027 scripts, then 028–032 — see MVP_GO_NO_GO_CHECKLIST quick block
-python scripts/apply_grants.py
+export DATABASE_MIGRATE_URL='postgresql://puja_migrate:SECRET@<haproxy>:5000/Mana_Guruji'
+export DATABASE_ADMIN_URL="$DATABASE_MIGRATE_URL"
+bash scripts/migrate.sh   # alembic 001–011 + SQL manifest through apply_migration_041.py + grants
 python scripts/check_tds_readiness.py --strict
 ```
 
@@ -186,7 +200,8 @@ python scripts/check_tds_readiness.py --strict
 
 ```bash
 DATABASE_URL=postgresql+psycopg://puja_app:SECRET@127.0.0.1:6432/Mana_Guruji
-REDIS_URL=redis://:<password>@<sentinel-or-primary>:6379/0
+REDIS_URL=redis://:<password>@<cache-1-private-ip>:6379/0
+# MVP: static primary URL — no Sentinel in app code. Failover runbook: OCI_PRE_GOLIVE_PUNCHLIST.md §Redis MVP
 DEBUG=false
 ```
 
@@ -194,7 +209,7 @@ Start API + workers (systemd units — manual install until quadlets land).
 
 ---
 
-### 3.7 NLB + DNS smoke (manual)
+### 3.7 Flexible LB + DNS smoke (manual)
 
 ```bash
 curl -sS "https://api.<domain>/health/live"
@@ -209,7 +224,7 @@ Register Razorpay/Setu webhooks to `https://api.<domain>/...`.
 
 | Action | Manual on OCI? |
 |--------|----------------|
-| Create VMs, volumes, NLB, NSGs, Vault, buckets | **Yes** (Console/Terraform) |
+| Create VMs, volumes, Flexible LB, NSGs, Vault, buckets | **Yes** (Console/Terraform) |
 | Install PG, Patroni, Redis, HAProxy, PgBouncer | **Yes** (SSH; later Ansible) |
 | `bootstrap.sh` + extensions | **Yes — once** per prod DB |
 | `migrate.sh` + `apply_grants.py` | **Yes** until CI; then CI with approval |

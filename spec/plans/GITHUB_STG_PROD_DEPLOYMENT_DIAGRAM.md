@@ -38,7 +38,7 @@ flowchart TB
   subgraph PROD_OCI["OCI production — planned"]
     OCIR[("OCIR hyd.ocir.io\nimage digest")]
     APP1["app-1 / app-2"]
-    NLB["NLB + TLS"]
+    FLB["Flexible LB + TLS"]
     VAULT["Vault / Ansible env"]
   end
 
@@ -61,7 +61,7 @@ flowchart TB
   ENV_PROD -.->|same SHA or digest| APP1
   OCIR -.-> APP1
   VAULT -.-> APP1
-  APP1 -.-> NLB
+  APP1 -.-> FLB
 ```
 
 ---
