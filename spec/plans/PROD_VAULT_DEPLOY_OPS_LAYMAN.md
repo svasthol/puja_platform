@@ -88,6 +88,14 @@ VENV_DIR=/opt/mana-guruji/venv
 
 ### Database URLs (all via `10.50.1.167:5000`)
 
+**Common mistake:** `postgresql://postgres:pass@postgres:5432/postgres` — here the **host** is the Docker name `postgres`. Prod must use the **app-1 private IP** and **port 5000** (HAProxy), with database name `postgres` or `Mana_Guruji` in the path:
+
+```text
+DATABASE_SUPERUSER_URL=postgresql://postgres:URL_ENCODED_PASSWORD@10.50.1.167:5000/postgres
+```
+
+(`postgres` before `@` = **username**; after `@` = **host:port**, not the word `postgres`.)
+
 | Variable | When needed | Role / DB |
 |----------|-------------|-----------|
 | `DATABASE_SUPERUSER_URL` | **db_provision** (create DB + extensions) | `postgres` → database **`postgres`** |

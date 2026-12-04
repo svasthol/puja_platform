@@ -19,6 +19,8 @@ case "${DEPLOY_COMPONENT}" in
       log "ERROR: DATABASE_SUPERUSER_URL not set (prod Vault on cache-1)"
       exit 1
     fi
+    export DEPLOY_COMPONENT
+    "${VENV_DIR}/bin/python" "${REPO_ROOT}/scripts/linux/validate_prod_fleet_db_url.py"
     log "OK — db_provision_only"
     exit 0
     ;;
