@@ -63,9 +63,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b
-        with:
-          python-version: "3.12"
+      # Self-hosted cache-1: use /opt/mana-guruji/venv — setup-python cannot install arm64 on OL9 runner.
       - name: Live gates (Vault → DATABASE_* on cache-1)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -75,7 +73,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          "${VENV_DIR}/bin/pip" install -q "psycopg[binary]==3.2.13" 2>/dev/null || pip install "psycopg[binary]==3.2.13"
+          [[ -x "${VENV_DIR}/bin/python" ]] || {
+            echo "ERROR: missing ${VENV_DIR}/bin/python — run db_bootstrap_once or bootstrap_python_runtime.sh on cache-1"
+            exit 1
+          }
+          export INSTALL_SYSTEM=0
+          bash scripts/linux/bootstrap_python_runtime.sh
           bash scripts/linux/prod_runner_entrypoint.sh "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
 
   db-migrate:
