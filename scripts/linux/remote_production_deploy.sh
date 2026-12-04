@@ -137,14 +137,14 @@ fi
 
 if [[ "$RUN_SYSTEMD_INSTALL" == "1" ]]; then
   chmod +x deploy/production/install_systemd.sh deploy/production/install_admin.sh
-  ./deploy/production/install_systemd.sh
-  UNITS_ONLY=1 ./deploy/production/install_admin.sh || true
+  bash deploy/production/install_systemd.sh
+  UNITS_ONLY=1 bash deploy/production/install_admin.sh || true
 fi
 
 if [[ "$RUN_ADMIN_DEPLOY" == "1" ]]; then
   chmod +x deploy/production/install_admin.sh scripts/linux/ensure_node_ol9.sh
   if [[ -f /etc/mana-guruji/admin.env ]] || [[ "${ADMIN_FORCE_INSTALL:-0}" == "1" ]]; then
-    ./deploy/production/install_admin.sh
+    bash deploy/production/install_admin.sh
   else
     log "SKIP admin: no /etc/mana-guruji/admin.env"
     exit 1
