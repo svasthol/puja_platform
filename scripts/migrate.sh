@@ -20,9 +20,10 @@ if [[ -f "${VENV_DIR}/bin/activate" ]]; then
   source "${VENV_DIR}/bin/activate"
 fi
 
-MIGRATE_URL="${DATABASE_MIGRATE_URL:-${DATABASE_ADMIN_URL:-}}"
+# Prod cache-1 may pass DATABASE_URL only (Vault migrate line in a minimal ENV_FILE).
+MIGRATE_URL="${DATABASE_MIGRATE_URL:-${DATABASE_ADMIN_URL:-${DATABASE_URL:-}}}"
 if [[ -z "$MIGRATE_URL" ]]; then
-  echo "migrate.sh: set DATABASE_MIGRATE_URL or DATABASE_ADMIN_URL in ${ENV_FILE}"
+  echo "migrate.sh: set DATABASE_MIGRATE_URL, DATABASE_ADMIN_URL, or DATABASE_URL in ${ENV_FILE} / env"
   exit 1
 fi
 

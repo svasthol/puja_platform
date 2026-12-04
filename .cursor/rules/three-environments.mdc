@@ -1,0 +1,21 @@
+---
+alwaysApply: true
+---
+
+# Three deployment surfaces (read before deploy / CI / env code)
+
+**SSOT:** `spec/plans/DEVELOPER_RELEASE_FLOW.md` §0 · `spec/plans/STAGING_DEPLOY_PIPELINE.md` · `spec/plans/PROD_DEPLOY_PIPELINE.md` · `.cursor/rules/prod-deploy-vault.mdc`
+
+| Surface | Infra | Secrets / DB URLs | Deploy entry |
+|---------|--------|-------------------|--------------|
+| **Dev (laptop)** | Local PG/Redis or Docker | Project `.env`, `api.env` examples — **no** OCI Vault | Manual scripts; **no** `prod_runner_entrypoint.sh` |
+| **Staging (`stg-aio-1`)** | Single VM: local PG16, Redis on host or micro — **no** Patroni, etcd, HAProxy, Vault | GitHub `STAGING_*` + `/etc/mana-guruji/api.env` | `deploy-staging.yml` → `remote_staging_deploy.sh` only |
+| **Production (fleet)** | Patroni, etcd, HAProxy :5000, Redis on cache-1, 2× app nodes | **Orchestrator:** OCI Vault on cache-1; **runtime:** `api.env` on apps | `deploy-prod.yml` → `prod_runner_entrypoint.sh` on cache-1; SSH fleet |
+
+## Rules for agents
+
+1. **Never** call `load_prod_orchestrator_from_vault.sh` or `prod_runner_entrypoint.sh` from staging workflows or shared paths used by staging.
+2. **Never** require Patroni/HAProxy/Vault in `migrate.sh`, `bootstrap.sh`, or app code — only in **prod-named** scripts (`prod_*`, `remote_production_deploy.sh`).
+3. **Staging push** (`deploy-staging.yml`) may sync `scripts/**` to the VM; prod-only scripts must **fail closed** on `DEPLOY_SURFACE=staging` when mis-invoked.
+4. **Git:** `feature/*` or `bug/*` → PR **`dev`** (L1 CI + L2 staging) → PR **`dev` → `main`** for prod line. No direct commits on `dev`/`main`.
+5. Before deploy/CI changes: read **`.cursor/rules/git-workflow.mdc`** + surface-specific pipeline doc above.

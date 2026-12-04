@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs ON stg-aio-1 — invoked by GitHub Actions deploy-staging or manual opc user.
+# No OCI Vault, Patroni, etcd, or HAProxy — single-box PG + Redis. Do not call prod_runner_entrypoint.sh here.
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-/opt/mana-guruji/src/puja_platform}"

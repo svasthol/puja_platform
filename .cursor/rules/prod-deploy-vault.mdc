@@ -1,0 +1,29 @@
+---
+description: Production deploy orchestrator secrets (OCI Vault on cache-1 only)
+globs:
+  - ".github/workflows/deploy-prod.yml"
+  - "scripts/linux/load_prod_orchestrator_from_vault.sh"
+  - "scripts/linux/prod_runner_entrypoint.sh"
+  - "scripts/linux/remote_production_deploy.sh"
+  - "deploy/env/production.vault-pointer.env.example"
+alwaysApply: false
+---
+
+# Production deploy secrets (normative)
+
+Read **`spec/plans/PROD_VAULT_DEPLOY_OPS_LAYMAN.md`** and **`spec/plans/PROD_DEPLOY_PIPELINE.md`** before changing prod CI or orchestrator scripts.
+
+| Surface | Where secrets live | Do NOT |
+|---------|-------------------|--------|
+| **Production GitHub Actions** (cache-1 runner) | OCI Vault `prod-orchestrator-env` via `prod_runner_entrypoint.sh` | Add `DATABASE_*` or `PROD_APP*_SSH` to GitHub `production` environment secrets |
+| **Staging** (`deploy-staging.yml`) | GitHub `STAGING_*` + `/etc/mana-guruji/api.env` on stg VM | Wire OCI Vault, `load_prod_orchestrator_from_vault.sh`, or prod pointer files |
+| **Dev laptop** | Local `.env` / project `api.env` examples | Paste prod URLs/passwords into git; run Vault loader (requires cache-1 IMDS + IAM) |
+| **Prod app nodes** | `/etc/mana-guruji/api.env` + `admin.env` (Razorpay, S3, etc.) | Put full API config in Vault orchestrator secret |
+
+**Cache-1 only:** `/etc/mana-guruji/vault-deploy.conf` — secret OCID or name pointers, **no passwords**.
+
+**CI entry:** self-hosted prod jobs call `./scripts/linux/prod_runner_entrypoint.sh <command>` — syncs `GIT_REF`, requires `PROD_FLEET_ORCHESTRATOR=1`, then Vault. Not bare `remote_production_deploy.sh` on cache-1 without entrypoint.
+
+**Mis-invoke guard:** install `deploy/env/staging.deploy-surface.env.example` on stg as `/etc/mana-guruji/deploy-surface.conf` (`DEPLOY_SURFACE=staging`) so prod Vault scripts exit if someone runs them on staging.
+
+**DB order (first prod):** `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` → configure PgBouncer + `api.env` on apps → `full` / component deploys.
