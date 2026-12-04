@@ -32,7 +32,8 @@
 | **Repo preflight** | `preflight_only` | GitHub **hosted** | Scripts only |
 | **DB preflight live** | `full` / migrate / bootstrap | **cache-1 runner** | `deploy_preflight_live.py` |
 | **DB migrate** | `db_migrate_only` / `full` | **cache-1 runner** | `migrate.sh` once → **041** |
-| **DB bootstrap** | `db_bootstrap_only` | **cache-1 runner** | `bootstrap.sh` (one-time) |
+| **DB provision** | `db_provision_only` | **cache-1 runner** | `prod_ensure_database.sh` — DB + extensions via `DATABASE_SUPERUSER_URL` |
+| **DB bootstrap** | `db_bootstrap_only` | **cache-1 runner** | `bootstrap.sh` (one-time; `DATABASE_ADMIN_URL` from Vault) |
 | **Backend API** | `backend_only` / `full` | cache-1 orchestrates | **SSH → app-2 then app-1** |
 | **Celery** | `celery_only` / `full` | cache-1 orchestrates | SSH both apps; **beat app-1 only** |
 | **Admin UI** | `admin_only` / `full` | cache-1 orchestrates | SSH **npm ci/build** on app nodes |
@@ -48,7 +49,7 @@
 ```text
 preflight-repo (hosted)
     → preflight-live (cache-1 runner)
-    → db-migrate (cache-1 — secrets → HAProxy :5000)
+    → db-migrate (cache-1 — **Vault** → HAProxy :5000)
     → backend-api (PROD_FLEET_ORCHESTRATOR=1 → SSH fleet)
     → celery-workers
     → admin-ui
@@ -69,15 +70,23 @@ preflight-repo (hosted)
 | `PROD_VENV_DIR` | `/opt/mana-guruji/venv` | Python venv on cache (migrate) + apps |
 | `PROD_RUNNER_LABELS` | `["self-hosted","Linux","ARM64","production"]` | `runs-on` JSON |
 
-### Environment **`production`** secrets
+### Environment **`production`** (GitHub)
 
-| Secret | Purpose |
-|--------|---------|
-| `DATABASE_URL` | Preflight — **network** URL (PgBouncer on app-1 private IP or through HAProxy per your `deploy_preflight_live.py` contract) |
-| `DATABASE_ADMIN_URL` | Migrate — `postgresql://...@<app-1-or-haproxy>:5000/Mana_Guruji` |
-| `DATABASE_MIGRATE_URL` | Optional override for migrate job |
-| `PROD_APP1_SSH` | `opc@<app-1-private-ip>` — primary (+ beat) |
-| `PROD_APP2_SSH` | `opc@<app-2-private-ip>` — rolling peer |
+| Item | Purpose |
+|------|---------|
+| **Optional approval gate** | Keep `environment: production` for manual approval only — **no** fleet `DATABASE_*` or `PROD_APP*_SSH` in GitHub after Vault CI merge |
+| **Orchestrator env SSOT** | OCI Vault secret `prod-orchestrator-env` on **cache-1** via instance principal — see [`PROD_VAULT_DEPLOY_OPS_LAYMAN.md`](./PROD_VAULT_DEPLOY_OPS_LAYMAN.md) |
+| **Pointer file** | `/etc/mana-guruji/vault-deploy.conf` from [`deploy/env/production.vault-pointer.env.example`](../../deploy/env/production.vault-pointer.env.example) |
+
+**First-time DB order (manual components):** `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` → app `api.env` + fleet deploy.
+
+### Dev laptop vs staging vs prod
+
+| Surface | Orchestrator / DB URLs | App config |
+|---------|------------------------|------------|
+| **Dev laptop** | Local `.env` / `api.env` — **never** OCI Vault or prod URLs | Your machine |
+| **Staging** | GitHub `STAGING_*` + `/etc/mana-guruji/api.env` on stg VM — **no Vault** | [`STAGING_DEPLOY_PIPELINE.md`](./STAGING_DEPLOY_PIPELINE.md) |
+| **Production CI** | Vault on cache-1 only (`prod_runner_entrypoint.sh`) | `/etc/mana-guruji/api.env` on **app nodes** (Phase F) |
 
 ### Runner host (**cache-1**)
 
@@ -98,8 +107,10 @@ Runner on **app-1** with `PROD_FLEET_ORCHESTRATOR=0` + `PROD_PEER_SSH` still wor
 
 | Rule | Implementation |
 |------|----------------|
-| **Orchestrator** | `PROD_FLEET_ORCHESTRATOR=1` in workflow; no API/Celery restart on cache |
-| **Migrate URL** | GitHub secrets injected; no `/etc/mana-guruji/api.env` required on cache |
+| **Orchestrator** | `PROD_FLEET_ORCHESTRATOR=1` + `prod_runner_entrypoint.sh` (sync `GIT_REF` → Vault → command); no API/Celery restart on cache |
+| **Migrate URL** | **OCI Vault** `prod-orchestrator-env` on cache-1; `migrate.sh` accepts `DATABASE_URL` / `DATABASE_MIGRATE_URL` / `DATABASE_ADMIN_URL` |
+| **First-time DB** | Manual components: `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` — **`full` does not run provision/bootstrap** |
+| **Preflight live** | Vault must include **`DATABASE_URL`** (app/pg_roles gate) for `full` / `db_migrate_only` |
 | **Rolling** | app-2 **before** app-1; beat only on app-1 SSH leg |
 | **Health** | `prod_ssh_health.sh` curls app-1 `:8000/health/live` via SSH |
 | **Post-migrate** | `check_tds_readiness.py --strict` |
@@ -112,6 +123,7 @@ Runner on **app-1** with `PROD_FLEET_ORCHESTRATOR=0` + `PROD_PEER_SSH` still wor
 
 | Doc | Role |
 |-----|------|
+| [`PROD_VAULT_DEPLOY_OPS_LAYMAN.md`](./PROD_VAULT_DEPLOY_OPS_LAYMAN.md) | OCI Vault **`prod-orchestrator-env`**, IAM, pin-to-pin tests (no GitHub fleet secrets) |
 | [`OCI_ETCD_PATRONI.md`](./OCI_ETCD_PATRONI.md) | Why etcd + ports |
 | [`OCI_PROD_NSG_MATRIX.md`](./OCI_PROD_NSG_MATRIX.md) | NSG sign-off |
 | [`OCI_OBJECT_STORAGE_IAM.md`](./OCI_OBJECT_STORAGE_IAM.md) | **Manual** IAM for buckets |
