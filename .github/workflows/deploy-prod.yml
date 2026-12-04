@@ -1,5 +1,8 @@
 # Production CD — componentized deploy (DB / API / Celery / Admin) + orchestrated `full`.
 # Orchestrator secrets: OCI Vault on cache-1 only (not GitHub, not staging). Docs: spec/plans/PROD_DEPLOY_PIPELINE.md
+#
+# Self-hosted (cache-1): use PROD_VENV_DIR only — never actions/setup-python on OL9 ARM.
+# After changing this file: start a new "Run workflow" on main — do not "Re-run failed jobs" (frozen YAML).
 name: Deploy production
 
 on:
@@ -63,7 +66,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      # Self-hosted cache-1: use /opt/mana-guruji/venv — setup-python cannot install arm64 on OL9 runner.
+      - uses: ./.github/actions/prod-self-hosted-guard
       - name: Live gates (Vault → DATABASE_* on cache-1)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -73,13 +76,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          [[ -x "${VENV_DIR}/bin/python" ]] || {
-            echo "ERROR: missing ${VENV_DIR}/bin/python — run db_bootstrap_once or bootstrap_python_runtime.sh on cache-1"
-            exit 1
-          }
-          export INSTALL_SYSTEM=0
-          bash scripts/linux/bootstrap_python_runtime.sh
-          bash scripts/linux/prod_runner_entrypoint.sh "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c '
+            set -euo pipefail
+            export INSTALL_SYSTEM=0
+            bash scripts/linux/bootstrap_python_runtime.sh
+            exec "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
+          '
 
   db-migrate:
     name: "3 · Database (provision / bootstrap / migrate)"
@@ -93,6 +95,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
+      - uses: ./.github/actions/prod-self-hosted-guard
       - name: OCI Vault orchestrator → remote_production_deploy.sh
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -117,6 +120,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
+      - uses: ./.github/actions/prod-self-hosted-guard
       - name: Sync + venv + restart API (SSH fleet)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -153,6 +157,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
+      - uses: ./.github/actions/prod-self-hosted-guard
       - name: Restart split workers + beat (app-1 only for beat)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -180,6 +185,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
+      - uses: ./.github/actions/prod-self-hosted-guard
       - name: Build + restart admin (fleet SSH — npm on app nodes)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
