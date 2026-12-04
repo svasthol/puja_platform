@@ -90,7 +90,7 @@ You may duplicate the same names under **Environments → production** for docum
 | **Orchestrator env SSOT** | OCI Vault secret `prod-orchestrator-env` on **cache-1** via instance principal — see [`PROD_VAULT_DEPLOY_OPS_LAYMAN.md`](./PROD_VAULT_DEPLOY_OPS_LAYMAN.md) |
 | **Pointer file** | `/etc/mana-guruji/vault-deploy.conf` from [`deploy/env/production.vault-pointer.env.example`](../../deploy/env/production.vault-pointer.env.example) |
 
-**First-time DB order (manual components):** `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` → app `api.env` + fleet deploy.
+**First-time DB order (manual components):** `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` → **Phase F** app `api.env` + fleet deploy — [`PROD_PHASE_F_STEP_BY_STEP.md`](./PROD_PHASE_F_STEP_BY_STEP.md).
 
 ### Dev laptop vs staging vs prod
 

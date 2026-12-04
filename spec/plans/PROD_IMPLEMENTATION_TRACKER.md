@@ -56,7 +56,7 @@ Also update **PM CSV** + **`OCI_INFRA_STATUS.md`** same day.
 **D3 incidents:** [`PROD_BUILD_INCIDENTS.md`](./PROD_BUILD_INCIDENTS.md) #15–#21 · scripts: `prod_patroni_*`, `pgdg_ol9_fixup.sh` (etcd3, `/etc/patroni` perms, shared secrets).
 | **D** | Data tier: etcd, Patroni, Redis Docker, Sentinel, HAProxy, PgBouncer | [`PROD_PHASE_D_STEP_BY_STEP.md`](./PROD_PHASE_D_STEP_BY_STEP.md) | **In Progress** — **D2–D3 Done** ✅; **D4+** next |
 | **E** | Bootstrap + migrate **041** | Runbook §3.6, go-no-go B | ☐ |
-| **F** | App tier + systemd + `api.env` | [`PROD_DEPLOY_PIPELINE.md`](./PROD_DEPLOY_PIPELINE.md) | ☐ |
+| **F** | App tier + systemd + `api.env` | [`PROD_PHASE_F_STEP_BY_STEP.md`](./PROD_PHASE_F_STEP_BY_STEP.md) | **Next** — DB migrate ✅ |
 | **H** | LB/TLS/DNS/WAF | Apply sheet §0.4, §0.6 | ☐ |
 | **I** | Go-no-go + MVP checklist | [`MVP_GO_NO_GO_CHECKLIST.md`](./MVP_GO_NO_GO_CHECKLIST.md) | ☐ |
 
