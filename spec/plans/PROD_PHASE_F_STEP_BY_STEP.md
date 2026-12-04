@@ -34,6 +34,15 @@
 | ☐ | **`puja_app` password** known | Rotated off `dev_password` if go-live |
 | ☐ | **S3** prod buckets + IAM key | [`OCI_OBJECT_STORAGE_IAM.md`](./OCI_OBJECT_STORAGE_IAM.md) |
 
+**Automated (on cache-1):** after `git pull` on `main`:
+
+```bash
+cd /opt/mana-guruji/src/puja_platform
+source scripts/linux/load_prod_orchestrator_from_vault.sh   # sets PROD_APP*_SSH
+export REDISCLI_AUTH='your-redis-password'                  # optional
+bash scripts/linux/verify_prod_phase_f0.sh
+```
+
 If PgBouncer is missing, complete **D7** in [`PROD_PHASE_D_STEP_BY_STEP.md`](./PROD_PHASE_D_STEP_BY_STEP.md) first.
 
 ---
