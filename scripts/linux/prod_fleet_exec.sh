@@ -24,8 +24,7 @@ log() { echo "[prod_fleet_exec] $*"; }
 run_local() {
   export REPO_ROOT VENV_DIR DEPLOY_COMPONENT GIT_REF PROD_BEAT_ON_THIS_HOST="${PROD_BEAT_ON_THIS_HOST:-1}"
   cd "$REPO_ROOT"
-  chmod +x "${SCRIPT_DIR}/remote_production_deploy.sh"
-  "${SCRIPT_DIR}/remote_production_deploy.sh"
+  bash "${SCRIPT_DIR}/remote_production_deploy.sh"
 }
 
 run_remote() {
@@ -37,8 +36,8 @@ run_remote() {
     set -euo pipefail
     export REPO_ROOT='${REPO_ROOT}' VENV_DIR='${VENV_DIR}' DEPLOY_COMPONENT='${DEPLOY_COMPONENT}' GIT_REF='${GIT_REF}'
     export PROD_BEAT_ON_THIS_HOST='${beat_on_peer}'
-    cd \"\${REPO_ROOT}\" && chmod +x scripts/linux/remote_production_deploy.sh
-    ./scripts/linux/remote_production_deploy.sh
+    cd \"\${REPO_ROOT}\"
+    bash scripts/linux/remote_production_deploy.sh
   "
 }
 
