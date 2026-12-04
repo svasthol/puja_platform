@@ -66,7 +66,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: ./.github/actions/prod-self-hosted-guard
+      - name: Fresh workflow dispatch (self-hosted)
+        run: |
+          set -euo pipefail
+          echo "workflow_sha=${{ github.sha }}"
+          echo "workflow_ref=${{ github.workflow_ref }}"
+          echo "run_attempt=${{ github.run_attempt }}"
+          if [[ "${{ github.run_attempt }}" -gt 1 ]]; then
+            echo "::error::Re-run failed jobs reuses workflow YAML from commit ${{ github.sha }}. Start a new Run workflow on main."
+            exit 1
+          fi
       - name: Live gates (Vault → DATABASE_* on cache-1)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -95,7 +104,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: ./.github/actions/prod-self-hosted-guard
+      - name: Fresh workflow dispatch (self-hosted)
+        run: |
+          set -euo pipefail
+          echo "workflow_sha=${{ github.sha }}"
+          echo "workflow_ref=${{ github.workflow_ref }}"
+          echo "run_attempt=${{ github.run_attempt }}"
+          if [[ "${{ github.run_attempt }}" -gt 1 ]]; then
+            echo "::error::Re-run failed jobs reuses workflow YAML from commit ${{ github.sha }}. Start a new Run workflow on main."
+            exit 1
+          fi
       - name: OCI Vault orchestrator → remote_production_deploy.sh
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -120,7 +138,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: ./.github/actions/prod-self-hosted-guard
+      - name: Fresh workflow dispatch (self-hosted)
+        run: |
+          set -euo pipefail
+          echo "workflow_sha=${{ github.sha }}"
+          echo "workflow_ref=${{ github.workflow_ref }}"
+          echo "run_attempt=${{ github.run_attempt }}"
+          if [[ "${{ github.run_attempt }}" -gt 1 ]]; then
+            echo "::error::Re-run failed jobs reuses workflow YAML from commit ${{ github.sha }}. Start a new Run workflow on main."
+            exit 1
+          fi
       - name: Sync + venv + restart API (SSH fleet)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -157,7 +184,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: ./.github/actions/prod-self-hosted-guard
+      - name: Fresh workflow dispatch (self-hosted)
+        run: |
+          set -euo pipefail
+          echo "workflow_sha=${{ github.sha }}"
+          echo "workflow_ref=${{ github.workflow_ref }}"
+          echo "run_attempt=${{ github.run_attempt }}"
+          if [[ "${{ github.run_attempt }}" -gt 1 ]]; then
+            echo "::error::Re-run failed jobs reuses workflow YAML from commit ${{ github.sha }}. Start a new Run workflow on main."
+            exit 1
+          fi
       - name: Restart split workers + beat (app-1 only for beat)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -185,7 +221,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: ./.github/actions/prod-self-hosted-guard
+      - name: Fresh workflow dispatch (self-hosted)
+        run: |
+          set -euo pipefail
+          echo "workflow_sha=${{ github.sha }}"
+          echo "workflow_ref=${{ github.workflow_ref }}"
+          echo "run_attempt=${{ github.run_attempt }}"
+          if [[ "${{ github.run_attempt }}" -gt 1 ]]; then
+            echo "::error::Re-run failed jobs reuses workflow YAML from commit ${{ github.sha }}. Start a new Run workflow on main."
+            exit 1
+          fi
       - name: Build + restart admin (fleet SSH — npm on app nodes)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
