@@ -11,7 +11,7 @@ log() { echo "[sync_deploy_git_ref] $*"; }
 
 if [[ "${MANA_GURUJI_SKIP_GIT_SYNC:-0}" == "1" ]]; then
   log "SKIP — MANA_GURUJI_SKIP_GIT_SYNC=1"
-  return 0 2>/dev/null || exit 0
+  exit 0
 fi
 
 [[ -d "${REPO_ROOT}/.git" ]] || { log "ERROR: no git repo at ${REPO_ROOT}"; exit 1; }

@@ -74,9 +74,7 @@ fi
 cd "$REPO_ROOT"
 
 export DEPLOY_GIT_BRANCH="${DEPLOY_GIT_BRANCH:-deploy-production}"
-# shellcheck source=sync_deploy_git_ref.sh
-source "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
-# ensure_prod_deploy_executable.sh runs at end of sync_deploy_git_ref
+bash "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
 
 api_env="${API_ENV_FILE:-/etc/mana-guruji/api.env}"
 

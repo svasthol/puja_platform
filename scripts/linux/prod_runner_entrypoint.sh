@@ -22,13 +22,13 @@ fi
 }
 
 cd "${REPO_ROOT}"
-chmod +x scripts/linux/sync_deploy_git_ref.sh 2>/dev/null || true
-# shellcheck source=sync_deploy_git_ref.sh
-source scripts/linux/sync_deploy_git_ref.sh
 
-chmod +x scripts/linux/load_prod_orchestrator_from_vault.sh 2>/dev/null || true
+# Run sync in a subshell (not source) — git reset --hard must not truncate sourced script.
+export REPO_ROOT GIT_REF="${GIT_REF:-origin/main}" DEPLOY_GIT_BRANCH="${DEPLOY_GIT_BRANCH:-deploy-production}"
+bash "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
+
 # shellcheck source=load_prod_orchestrator_from_vault.sh
-source scripts/linux/load_prod_orchestrator_from_vault.sh
+source "${REPO_ROOT}/scripts/linux/load_prod_orchestrator_from_vault.sh"
 
 if [[ "${PROD_SKIP_PEER:-0}" == "1" ]]; then
   export PROD_APP2_SSH=
