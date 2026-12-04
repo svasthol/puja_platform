@@ -60,6 +60,18 @@ preflight-repo (hosted)
 
 ## GitHub configuration
 
+### Where to set variables (important)
+
+Job `if:` conditions read **`vars.PROD_*`** from **repository** variables. Values added only under **Environments → production** may **not** enable jobs 2–6 (summary then shows `PROD_DEPLOY_ENABLED is not true` and `db-migrate` is **skipped**).
+
+**Set these on the Repository tab (required):**
+
+1. Open [puja_platform → Settings → Secrets and variables → Actions → Variables](https://github.com/svasthol/puja_platform/settings/variables/actions)
+2. Ensure the **Repository** tab is selected (not **Environment**).
+3. **New repository variable** for each row below (`true` is lowercase text).
+
+You may duplicate the same names under **Environments → production** for documentation; **repository** copies are what gate the workflow.
+
 ### Repository variables
 
 | Variable | Example | Purpose |
