@@ -31,9 +31,9 @@
 |-----------|----------------|-------------|------------------|
 | **Repo preflight** | `preflight_only` | GitHub **hosted** | Scripts only |
 | **DB preflight live** | `full` / migrate / bootstrap | **cache-1 runner** | `deploy_preflight_live.py` |
-| **DB migrate** | `db_migrate_only` / `full` | **cache-1 runner** | `migrate.sh` once → **041** |
-| **DB provision** | `db_provision_only` | **cache-1 runner** | `prod_ensure_database.sh` — DB + extensions via `DATABASE_SUPERUSER_URL` |
-| **DB bootstrap** | `db_bootstrap_only` | **cache-1 runner** | `bootstrap.sh` (one-time; `DATABASE_ADMIN_URL` from Vault) |
+| **DB provision** | `db_provision_only` | **cache-1 runner** | `bootstrap_python_runtime.sh` (pip) → `prod_ensure_database.sh` |
+| **DB bootstrap** | `db_bootstrap_only` | **cache-1 runner** | `bootstrap_python_runtime.sh` (pip) → `bootstrap.sh` (Vault `DATABASE_ADMIN_URL`) |
+| **DB migrate** | `db_migrate_only` / `full` (DB leg) | **cache-1 runner** | `bootstrap_python_runtime.sh` (pip) → `migrate.sh` → **041** |
 | **Backend API** | `backend_only` / `full` | cache-1 orchestrates | **SSH → app-2 then app-1** |
 | **Celery** | `celery_only` / `full` | cache-1 orchestrates | SSH both apps; **beat app-1 only** |
 | **Admin UI** | `admin_only` / `full` | cache-1 orchestrates | SSH **npm ci/build** on app nodes |
