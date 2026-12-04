@@ -1,4 +1,4 @@
-"""Create Mana_Guruji + postgis/pgcrypto/btree_gist if missing (superuser via HAProxy :5000)."""
+"""Create Mana_Guruji + postgis/pgcrypto/btree_gist if missing (DATABASE_SUPERUSER_URL — prod fleet only)."""
 
 from __future__ import annotations
 

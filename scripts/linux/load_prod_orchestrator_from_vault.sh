@@ -11,6 +11,18 @@ if [[ "${MANA_GURUJI_SKIP_VAULT_LOAD:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
 
+SURFACE_FILE="${MANA_GURUJI_DEPLOY_SURFACE_FILE:-/etc/mana-guruji/deploy-surface.conf}"
+if [[ -f "${SURFACE_FILE}" ]]; then
+  # shellcheck source=/dev/null
+  set -a
+  source "${SURFACE_FILE}"
+  set +a
+fi
+if [[ "${DEPLOY_SURFACE:-}" == "staging" ]]; then
+  log "ERROR: OCI Vault orchestrator is production cache-1 only — staging uses api.env + STAGING_* secrets"
+  exit 1
+fi
+
 REPO_ROOT="${REPO_ROOT:-/opt/mana-guruji/src/puja_platform}"
 POINTER="${PROD_VAULT_POINTER_FILE:-/etc/mana-guruji/vault-deploy.conf}"
 VENV_DIR="${VENV_DIR:-/opt/mana-guruji/venv}"
@@ -34,15 +46,17 @@ if [[ -z "${SECRET_OCID}" && -n "${PROD_VAULT_SECRET_NAME:-}" && -n "${PROD_VAUL
     --raw-output)"
 fi
 
-[[ -n "${SECRET_OCID}" ]] || {
+if [[ -z "${SECRET_OCID}" || "${SECRET_OCID}" == "null" ]]; then
   log "ERROR: set PROD_VAULT_SECRET_OCID in ${POINTER} (or NAME + COMPARTMENT_OCID)"
   exit 1
-}
+fi
 
 OCI_BIN="$(command -v oci || true)"
 [[ -n "${OCI_BIN}" ]] || { log "ERROR: oci CLI not found — install in ${VENV_DIR} (see PROD_VAULT_DEPLOY_OPS_LAYMAN.md)"; exit 1; }
 
-TMP="$(mktemp /run/mana-guruji-vault-orchestrator.XXXXXX.env)"
+TMP_DIR="${TMPDIR:-/run}"
+mkdir -p "${TMP_DIR}" 2>/dev/null || TMP_DIR="/tmp"
+TMP="$(mktemp "${TMP_DIR}/mana-guruji-vault-orchestrator.XXXXXX.env")"
 chmod 600 "${TMP}"
 cleanup() { rm -f "${TMP}"; }
 trap cleanup EXIT

@@ -1,10 +1,30 @@
 #!/usr/bin/env bash
-# Self-hosted prod runner (cache-1): OCI Vault → export env → exec deploy command.
-# Not used by staging deploy-prod or dev laptops.
+# Self-hosted prod runner (cache-1): sync GIT_REF → OCI Vault → export env → exec command.
+# Not used by deploy-staging.yml or dev laptops.
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-/opt/mana-guruji/src/puja_platform}"
+DEPLOY_SURFACE_FILE="${MANA_GURUJI_DEPLOY_SURFACE_FILE:-/etc/mana-guruji/deploy-surface.conf}"
+
+if [[ -f "${DEPLOY_SURFACE_FILE}" ]]; then
+  # shellcheck source=/dev/null
+  set -a
+  source "${DEPLOY_SURFACE_FILE}"
+  set +a
+fi
+if [[ "${DEPLOY_SURFACE:-}" == "staging" ]]; then
+  echo "[prod_runner_entrypoint] ERROR: DEPLOY_SURFACE=staging — use remote_staging_deploy.sh, not Vault entrypoint" >&2
+  exit 1
+fi
+[[ "${PROD_FLEET_ORCHESTRATOR:-0}" == "1" ]] || {
+  echo "[prod_runner_entrypoint] ERROR: PROD_FLEET_ORCHESTRATOR=1 required (prod cache-1 CI only)" >&2
+  exit 1
+}
+
 cd "${REPO_ROOT}"
+chmod +x scripts/linux/sync_deploy_git_ref.sh 2>/dev/null || true
+# shellcheck source=sync_deploy_git_ref.sh
+source scripts/linux/sync_deploy_git_ref.sh
 
 chmod +x scripts/linux/load_prod_orchestrator_from_vault.sh 2>/dev/null || true
 # shellcheck source=load_prod_orchestrator_from_vault.sh

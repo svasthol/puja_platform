@@ -45,6 +45,9 @@ run_remote() {
 if [[ "${PROD_FLEET_ORCHESTRATOR:-0}" == "1" ]]; then
   : "${PROD_APP1_SSH:?PROD_APP1_SSH required when PROD_FLEET_ORCHESTRATOR=1}"
   log "Orchestrator mode — deploy only on app tier"
+  if [[ "${PROD_PEER_REQUIRED:-0}" == "1" && -z "${PROD_APP2_SSH:-}" ]]; then
+    log "WARN: PROD_PEER_REQUIRED=1 but PROD_APP2_SSH empty — single-app deploy (skip_peer or fix Vault)"
+  fi
   if [[ -z "${PROD_APP2_SSH:-}" ]]; then
     log "Single app node — ${DEPLOY_COMPONENT} → ${PROD_APP1_SSH}"
     run_remote "$PROD_APP1_SSH" 1

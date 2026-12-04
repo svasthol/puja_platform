@@ -107,8 +107,10 @@ Runner on **app-1** with `PROD_FLEET_ORCHESTRATOR=0` + `PROD_PEER_SSH` still wor
 
 | Rule | Implementation |
 |------|----------------|
-| **Orchestrator** | `PROD_FLEET_ORCHESTRATOR=1` in workflow; no API/Celery restart on cache |
-| **Migrate URL** | **OCI Vault** `prod-orchestrator-env` on cache-1 (instance principal); optional GitHub until workflow wired |
+| **Orchestrator** | `PROD_FLEET_ORCHESTRATOR=1` + `prod_runner_entrypoint.sh` (sync `GIT_REF` → Vault → command); no API/Celery restart on cache |
+| **Migrate URL** | **OCI Vault** `prod-orchestrator-env` on cache-1; `migrate.sh` accepts `DATABASE_URL` / `DATABASE_MIGRATE_URL` / `DATABASE_ADMIN_URL` |
+| **First-time DB** | Manual components: `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` — **`full` does not run provision/bootstrap** |
+| **Preflight live** | Vault must include **`DATABASE_URL`** (app/pg_roles gate) for `full` / `db_migrate_only` |
 | **Rolling** | app-2 **before** app-1; beat only on app-1 SSH leg |
 | **Health** | `prod_ssh_health.sh` curls app-1 `:8000/health/live` via SSH |
 | **Post-migrate** | `check_tds_readiness.py --strict` |

@@ -70,13 +70,13 @@ jobs:
           GIT_REF: origin/${{ inputs.git_ref }}
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          git fetch origin
-          chmod +x scripts/linux/prod_runner_entrypoint.sh
-          pip install "psycopg[binary]==3.2.13"
-          ./scripts/linux/prod_runner_entrypoint.sh python scripts/deploy_preflight_live.py
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/sync_deploy_git_ref.sh
+          "${VENV_DIR}/bin/pip" install -q "psycopg[binary]==3.2.13" 2>/dev/null || pip install "psycopg[binary]==3.2.13"
+          ./scripts/linux/prod_runner_entrypoint.sh "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
 
   db-migrate:
     name: "3 · Database (provision / bootstrap / migrate)"
@@ -98,9 +98,8 @@ jobs:
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
         run: |
           set -euo pipefail
-          export RESTART_SERVICES=0 PROD_BEAT_ON_THIS_HOST=0
+          export RESTART_SERVICES=0 PROD_BEAT_ON_THIS_HOST=0 PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          git fetch origin
           chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/remote_production_deploy.sh \
             scripts/linux/validate_prod_host_prereqs.sh scripts/linux/prod_ensure_database.sh
           ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/remote_production_deploy.sh
@@ -127,13 +126,16 @@ jobs:
           PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
+          export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          git fetch origin
           chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh scripts/linux/remote_production_deploy.sh
           ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
       - name: Health (app-1 via SSH)
         env:
+          GIT_REF: origin/${{ inputs.git_ref }}
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          VENV_DIR: ${{ env.PROD_VENV_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
@@ -162,8 +164,8 @@ jobs:
           PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
+          export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          git fetch origin
           chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
           ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
 
@@ -190,8 +192,8 @@ jobs:
           PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
+          export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          git fetch origin
           chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
           ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
 

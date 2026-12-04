@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Idempotent: CREATE DATABASE Mana_Guruji + extensions via superuser URL (:5000).
-# Production CI only — uses DATABASE_SUPERUSER_URL from Vault orchestrator env.
+# Idempotent: CREATE DATABASE Mana_Guruji + extensions via DATABASE_SUPERUSER_URL.
+# Production CI only (db_provision_only). Staging/dev use local PG + bootstrap/migrate — not this script.
 set -euo pipefail
+
+if [[ "${DEPLOY_SURFACE:-}" == "staging" ]]; then
+  echo "[prod_ensure_database] ERROR: not for staging — use api.env + bootstrap on stg-aio-1" >&2
+  exit 1
+fi
 
 DB_NAME="${PROD_DB_NAME:-Mana_Guruji}"
 URL="${DATABASE_SUPERUSER_URL:-}"

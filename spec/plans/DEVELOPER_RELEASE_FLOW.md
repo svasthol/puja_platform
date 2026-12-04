@@ -34,6 +34,18 @@
 
 **Not in git:** staging/prod secrets and URLs in `/etc/mana-guruji/*.env` — track template updates in `deploy/env/*.example`.
 
+### 0.1 Three surfaces (dev · staging · prod)
+
+Cursor agents must use **`.cursor/rules/three-environments.mdc`** before changing deploy scripts or workflows.
+
+| Surface | What is **not** there | Deploy SSOT |
+|---------|------------------------|-------------|
+| **Dev laptop** | OCI fleet, Vault, Patroni | Local `.env`; run `migrate.sh` / tests manually |
+| **Staging VM** | Vault, Patroni, etcd, HAProxy fleet | [`STAGING_DEPLOY_PIPELINE.md`](./STAGING_DEPLOY_PIPELINE.md) — `remote_staging_deploy.sh` |
+| **Prod cache-1 + apps** | Staging-style single-box assumptions | [`PROD_DEPLOY_PIPELINE.md`](./PROD_DEPLOY_PIPELINE.md) — Vault + `prod_runner_entrypoint.sh` |
+
+Optional host marker: `deploy/env/staging.deploy-surface.env.example` → `/etc/mana-guruji/deploy-surface.conf` on staging (blocks accidental Vault loader).
+
 ---
 
 ## 1. Branch model (single procedure)

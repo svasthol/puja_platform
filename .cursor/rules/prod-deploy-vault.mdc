@@ -22,6 +22,8 @@ Read **`spec/plans/PROD_VAULT_DEPLOY_OPS_LAYMAN.md`** and **`spec/plans/PROD_DEP
 
 **Cache-1 only:** `/etc/mana-guruji/vault-deploy.conf` — secret OCID or name pointers, **no passwords**.
 
-**CI entry:** self-hosted prod jobs call `./scripts/linux/prod_runner_entrypoint.sh <command>` — not bare `remote_production_deploy.sh` without Vault on orchestrator host.
+**CI entry:** self-hosted prod jobs call `./scripts/linux/prod_runner_entrypoint.sh <command>` — syncs `GIT_REF`, requires `PROD_FLEET_ORCHESTRATOR=1`, then Vault. Not bare `remote_production_deploy.sh` on cache-1 without entrypoint.
+
+**Mis-invoke guard:** install `deploy/env/staging.deploy-surface.env.example` on stg as `/etc/mana-guruji/deploy-surface.conf` (`DEPLOY_SURFACE=staging`) so prod Vault scripts exit if someone runs them on staging.
 
 **DB order (first prod):** `db_provision_only` → `db_bootstrap_only` → `db_migrate_only` → configure PgBouncer + `api.env` on apps → `full` / component deploys.

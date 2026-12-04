@@ -73,22 +73,9 @@ fi
 
 cd "$REPO_ROOT"
 
-log "git fetch + sync ${GIT_REF}"
-git fetch origin
-if git show-ref --verify --quiet "refs/remotes/${GIT_REF}"; then
-  git checkout -f -B deploy-production "${GIT_REF}"
-  git reset --hard "${GIT_REF}"
-else
-  git pull --ff-only origin "$(echo "$GIT_REF" | sed 's|origin/||')"
-fi
-
-DEPLOYED_SHA="$(git rev-parse HEAD)"
-REMOTE_SHA="$(git rev-parse "${GIT_REF}")"
-if [[ "$DEPLOYED_SHA" != "$REMOTE_SHA" ]]; then
-  log "ERROR: HEAD != ${GIT_REF} after sync"
-  exit 1
-fi
-log "deploy-production @ ${DEPLOYED_SHA} — $(git log -1 --oneline)"
+export DEPLOY_GIT_BRANCH="${DEPLOY_GIT_BRANCH:-deploy-production}"
+# shellcheck source=sync_deploy_git_ref.sh
+source "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
 
 chmod +x scripts/linux/*.sh scripts/migrate.sh scripts/bootstrap.sh 2>/dev/null || true
 
@@ -133,7 +120,10 @@ if [[ "$RUN_MIGRATE" == "1" ]]; then
   if [[ -n "${DATABASE_ADMIN_URL:-}" || -n "${DATABASE_MIGRATE_URL:-}" ]]; then
     export DATABASE_URL="${DATABASE_MIGRATE_URL:-${DATABASE_ADMIN_URL}}"
     export ENV_FILE="${ENV_FILE:-/tmp/mana-guruji-migrate.env}"
-    printf 'DATABASE_URL=%s\n' "$DATABASE_URL" >"$ENV_FILE"
+    {
+      printf 'DATABASE_MIGRATE_URL=%s\n' "${DATABASE_MIGRATE_URL:-$DATABASE_URL}"
+      printf 'DATABASE_ADMIN_URL=%s\n' "${DATABASE_ADMIN_URL:-$DATABASE_URL}"
+    } >"$ENV_FILE"
   elif [[ -f "$api_env" ]]; then
     export ENV_FILE="$api_env"
   else
