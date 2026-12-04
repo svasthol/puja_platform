@@ -11,6 +11,7 @@ RESTART_SERVICES="${RESTART_SERVICES:-1}"
 PROD_BEAT_ON_THIS_HOST="${PROD_BEAT_ON_THIS_HOST:-1}"
 
 RUN_PYTHON_BOOTSTRAP=0
+RUN_DB_PROVISION=0
 RUN_DB_BOOTSTRAP=0
 RUN_MIGRATE=0
 RUN_SYSTEMD_INSTALL=0
@@ -30,6 +31,10 @@ case "$DEPLOY_COMPONENT" in
   ;;
   db_migrate_only)
     RUN_MIGRATE=1
+    RESTART_SERVICES=0
+    ;;
+  db_provision_only)
+    RUN_DB_PROVISION=1
     RESTART_SERVICES=0
     ;;
   db_bootstrap_only)
@@ -99,15 +104,25 @@ if [[ "$RUN_PYTHON_BOOTSTRAP" == "1" ]]; then
   ./scripts/linux/bootstrap_python_runtime.sh
 fi
 
+if [[ "$RUN_DB_PROVISION" == "1" ]]; then
+  export REPO_ROOT VENV_DIR
+  ./scripts/linux/prod_ensure_database.sh
+fi
+
 if [[ "$RUN_DB_BOOTSTRAP" == "1" ]]; then
-  if [[ ! -f "$api_env" ]]; then
-    log "ERROR: ${api_env} missing"
+  export REPO_ROOT VENV_DIR
+  if [[ -n "${DATABASE_ADMIN_URL:-}" ]]; then
+    export DATABASE_URL="${DATABASE_ADMIN_URL}"
+    log "bootstrap — DATABASE_ADMIN_URL from orchestrator env (Vault on cache-1)"
+  elif [[ -f "$api_env" ]]; then
+    # shellcheck source=/dev/null
+    source "${REPO_ROOT}/scripts/linux/source_api_env.sh" "$api_env"
+    export DATABASE_URL="${DATABASE_ADMIN_URL}"
+    log "bootstrap — DATABASE_ADMIN_URL from ${api_env} (app node / legacy)"
+  else
+    log "ERROR: DATABASE_ADMIN_URL not set and ${api_env} missing"
     exit 1
   fi
-  export REPO_ROOT VENV_DIR
-  # shellcheck source=/dev/null
-  source "${REPO_ROOT}/scripts/linux/source_api_env.sh" "$api_env"
-  export DATABASE_URL="${DATABASE_ADMIN_URL}"
   ./scripts/bootstrap.sh
 fi
 

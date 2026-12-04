@@ -32,7 +32,7 @@
 |----------|---------|------|
 | [`ci.yml`](../../.github/workflows/ci.yml) | push/PR `main`, `dev` | Compile-time: arm64 wheels + import verify |
 | [`deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) | push `dev` (app paths) or **manual** | Runtime deploy on VM |
-| [`deploy-prod.yml`](../../.github/workflows/deploy-prod.yml) | manual | Prod preflight (rollout TBD) |
+| [`deploy-prod.yml`](../../.github/workflows/deploy-prod.yml) | manual | Prod deploy — **OCI Vault on cache-1 only** (staging does **not** use Vault) |
 | [`db-verify.yml`](../../.github/workflows/db-verify.yml) | manual | Strict `spec/db` vs live DB on staging; optional dev compare |
 | [`db-dev-staging-parity.yml`](../../.github/workflows/db-dev-staging-parity.yml) | manual | Developer `/32` ingress + deep catalog compare + safe `migrate.sh` |
 | [`deploy-redis-staging.yml`](../../.github/workflows/deploy-redis-staging.yml) | manual | Terraform E2 Micro + Redis Docker |
@@ -137,6 +137,12 @@ Or use **Actions → Deploy staging → Run workflow** with:
 
 - `run_data_services` = true (first time only)
 - `run_db_bootstrap` = true (once, after `api.env` exists)
+
+---
+
+## Production Vault (not staging)
+
+Staging **never** uses OCI Vault or `scripts/linux/load_prod_orchestrator_from_vault.sh`. If you are changing deploy secrets, use **staging** GitHub secrets and `deploy/env/staging.api.env.example` — prod orchestrator lives only on **cache-1** ([`PROD_VAULT_DEPLOY_OPS_LAYMAN.md`](./PROD_VAULT_DEPLOY_OPS_LAYMAN.md)).
 
 ---
 

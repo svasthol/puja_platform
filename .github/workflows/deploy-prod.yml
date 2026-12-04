@@ -1,5 +1,5 @@
 # Production CD — componentized deploy (DB / API / Celery / Admin) + orchestrated `full`.
-# Self-hosted runner on **cache-1** (orchestrator; outbound NAT to GitHub). Docs: spec/plans/PROD_DEPLOY_PIPELINE.md
+# Orchestrator secrets: OCI Vault on cache-1 only (not GitHub, not staging). Docs: spec/plans/PROD_DEPLOY_PIPELINE.md
 name: Deploy production
 
 on:
@@ -14,8 +14,9 @@ on:
         options:
           - preflight_only
           - full
-          - db_migrate_only
+          - db_provision_only
           - db_bootstrap_only
+          - db_migrate_only
           - backend_only
           - celery_only
           - admin_only
@@ -55,50 +56,54 @@ jobs:
     needs: [preflight-repo]
     if: |
       needs.preflight-repo.result == 'success' &&
-      (inputs.component == 'full' || inputs.component == 'db_migrate_only' || inputs.component == 'db_bootstrap_only') &&
+      (inputs.component == 'full' || inputs.component == 'db_migrate_only') &&
       vars.PROD_PREFLIGHT_LIVE_ENABLED == 'true' &&
       vars.PROD_DEPLOY_ENABLED == 'true'
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b
         with:
           python-version: "3.12"
-      - run: pip install "psycopg[binary]==3.2.13"
-      - name: Live gates
+      - name: Live gates (Vault → DATABASE_* on cache-1)
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
-        run: python scripts/deploy_preflight_live.py
+          GIT_REF: origin/${{ inputs.git_ref }}
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          VENV_DIR: ${{ env.PROD_VENV_DIR }}
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          git fetch origin
+          chmod +x scripts/linux/prod_runner_entrypoint.sh
+          pip install "psycopg[binary]==3.2.13"
+          ./scripts/linux/prod_runner_entrypoint.sh python scripts/deploy_preflight_live.py
 
   db-migrate:
-    name: "3 · Database migrate"
+    name: "3 · Database (provision / bootstrap / migrate)"
     needs: [preflight-repo, preflight-live]
     if: |
       always() &&
       needs.preflight-repo.result == 'success' &&
       (needs.preflight-live.result == 'success' || needs.preflight-live.result == 'skipped') &&
       vars.PROD_DEPLOY_ENABLED == 'true' &&
-      (inputs.component == 'full' || inputs.component == 'db_migrate_only' || inputs.component == 'db_bootstrap_only')
+      (inputs.component == 'full' || inputs.component == 'db_migrate_only' || inputs.component == 'db_bootstrap_only' || inputs.component == 'db_provision_only')
     runs-on: ${{ fromJSON(vars.PROD_RUNNER_LABELS || '["self-hosted","Linux","ARM64","production"]') }}
     environment: production
     steps:
-      - name: migrate.sh (single writer — HAProxy :5000 on app tier)
+      - name: OCI Vault orchestrator → remote_production_deploy.sh
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
-          DEPLOY_COMPONENT: ${{ inputs.component == 'db_bootstrap_only' && 'db_bootstrap_only' || 'db_migrate_only' }}
+          DEPLOY_COMPONENT: ${{ inputs.component == 'full' && 'db_migrate_only' || inputs.component }}
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
-          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
-          DATABASE_MIGRATE_URL: ${{ secrets.DATABASE_MIGRATE_URL }}
         run: |
           set -euo pipefail
           export RESTART_SERVICES=0 PROD_BEAT_ON_THIS_HOST=0
           cd "${REPO_ROOT}"
           git fetch origin
-          chmod +x scripts/linux/remote_production_deploy.sh scripts/linux/validate_prod_host_prereqs.sh
-          ./scripts/linux/remote_production_deploy.sh
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/remote_production_deploy.sh \
+            scripts/linux/validate_prod_host_prereqs.sh scripts/linux/prod_ensure_database.sh
+          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/remote_production_deploy.sh
 
   backend-api:
     name: "4 · Backend API (rolling app nodes)"
@@ -118,22 +123,22 @@ jobs:
           DEPLOY_COMPONENT: ${{ inputs.component == 'install_systemd' && 'install_systemd' || 'backend_only' }}
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
-          PROD_APP1_SSH: ${{ secrets.PROD_APP1_SSH }}
-          PROD_APP2_SSH: ${{ inputs.skip_peer && '' || secrets.PROD_APP2_SSH }}
           PROD_PEER_REQUIRED: ${{ inputs.skip_peer && '0' || '1' }}
+          PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_fleet_exec.sh scripts/linux/remote_production_deploy.sh
-          ./scripts/linux/prod_fleet_exec.sh
+          git fetch origin
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh scripts/linux/remote_production_deploy.sh
+          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
       - name: Health (app-1 via SSH)
         env:
-          PROD_APP1_SSH: ${{ secrets.PROD_APP1_SSH }}
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
         run: |
           set -euo pipefail
-          cd "${{ env.PROD_REPO_DIR }}"
-          chmod +x scripts/linux/prod_ssh_health.sh
-          ./scripts/linux/prod_ssh_health.sh "${PROD_APP1_SSH}"
+          cd "${REPO_ROOT}"
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_ssh_health.sh
+          ./scripts/linux/prod_runner_entrypoint.sh bash -c './scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH"'
 
   celery-workers:
     name: "5 · Celery workers + beat"
@@ -153,14 +158,14 @@ jobs:
           DEPLOY_COMPONENT: celery_only
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
-          PROD_APP1_SSH: ${{ secrets.PROD_APP1_SSH }}
-          PROD_APP2_SSH: ${{ inputs.skip_peer && '' || secrets.PROD_APP2_SSH }}
           PROD_PEER_REQUIRED: ${{ inputs.skip_peer && '0' || '1' }}
+          PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_fleet_exec.sh
-          ./scripts/linux/prod_fleet_exec.sh
+          git fetch origin
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
+          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
 
   admin-ui:
     name: "6 · Admin UI (Next.js :3000)"
@@ -181,14 +186,14 @@ jobs:
           DEPLOY_COMPONENT: admin_only
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           VENV_DIR: ${{ env.PROD_VENV_DIR }}
-          PROD_APP1_SSH: ${{ secrets.PROD_APP1_SSH }}
-          PROD_APP2_SSH: ${{ inputs.skip_peer && '' || secrets.PROD_APP2_SSH }}
           PROD_PEER_REQUIRED: ${{ inputs.skip_peer && '0' || '1' }}
+          PROD_SKIP_PEER: ${{ inputs.skip_peer && '1' || '0' }}
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_fleet_exec.sh
-          ./scripts/linux/prod_fleet_exec.sh
+          git fetch origin
+          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
+          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
 
   deploy-summary:
     name: "7 · Summary"
@@ -217,7 +222,8 @@ jobs:
           echo "| celery-workers | ${{ needs.celery-workers.result }} |"
           echo "| admin-ui | ${{ needs.admin-ui.result }} |"
           echo ""
-          echo "Runner host: **cache-1** (orchestrator). Flutter: **Deploy Flutter (mobile)** in PujaPlatformFlutter."
+          echo "Runner host: **cache-1** (orchestrator). Fleet secrets: **OCI Vault** only — not GitHub."
+          echo "Flutter: **Deploy Flutter (mobile)** in PujaPlatformFlutter."
           if [[ "${{ vars.PROD_DEPLOY_ENABLED }}" != "true" ]]; then
             echo "⚠ PROD_DEPLOY_ENABLED is not true — only repo preflight runs on hosted runners."
           fi
