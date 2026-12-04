@@ -207,6 +207,31 @@ jobs:
           export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
           bash scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
+      - name: Health Celery workers (app-2 via SSH)
+        if: ${{ inputs.skip_peer == false }}
+        env:
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_celery_health.sh "$PROD_APP2_SSH" 0'
+      - name: Health Celery workers + beat (app-1 via SSH)
+        env:
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_celery_health.sh "$PROD_APP1_SSH" 1'
+      - name: Health API readiness (app-1 /health — sweep heartbeat)
+        env:
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH" /health'
 
   admin-ui:
     name: "6 · Admin UI (Next.js :3000)"

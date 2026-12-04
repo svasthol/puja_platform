@@ -163,26 +163,45 @@ restart_api() {
   fi
 }
 
+assert_systemd_active() {
+  local u="$1"
+  if ! sudo systemctl is-active --quiet "$u"; then
+    log "ERROR: ${u} is not active after restart"
+    sudo systemctl status "$u" --no-pager || true
+    sudo journalctl -u "$u" -n 40 --no-pager || true
+    return 1
+  fi
+  return 0
+}
+
 restart_celery() {
   local restarted=0
+  local units=()
   for u in mana-guruji-celery-worker-critical mana-guruji-celery-worker-money mana-guruji-celery-worker-notify; do
     if systemctl list-unit-files | grep -qF "${u}.service"; then
       sudo systemctl restart "$u"
+      units+=("$u")
       restarted=1
     fi
   done
   if [[ "$restarted" == "0" ]] && systemctl list-unit-files | grep -qF mana-guruji-celery-worker.service; then
     log "Using legacy single celery worker unit (must include reconcile queue)"
     sudo systemctl restart mana-guruji-celery-worker
+    units+=(mana-guruji-celery-worker)
     restarted=1
   fi
   if [[ "$restarted" == "0" ]]; then
     log "ERROR: no Celery worker units installed — run install_systemd"
     exit 1
   fi
+  local u
+  for u in "${units[@]}"; do
+    assert_systemd_active "$u"
+  done
   if [[ "$PROD_BEAT_ON_THIS_HOST" == "1" ]]; then
     if systemctl list-unit-files | grep -qF mana-guruji-celery-beat.service; then
       sudo systemctl restart mana-guruji-celery-beat
+      assert_systemd_active mana-guruji-celery-beat
     else
       log "WARN: mana-guruji-celery-beat not installed on this host (expected on app-1 only)"
     fi

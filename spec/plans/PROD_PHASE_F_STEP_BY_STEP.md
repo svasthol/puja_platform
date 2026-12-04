@@ -170,6 +170,8 @@ bash deploy/production/install_systemd.sh
 sudo systemctl enable --now mana-guruji-celery-beat
 ```
 
+`install_systemd.sh` uses **`enable --now`** for API + split workers. Deploy **`celery_only`** / **`full`** fails if workers (or beat on app-1) are not **`active`** after restart. Job 5 also SSH-checks workers + **`GET /health`** (not only `/health/live`).
+
 ---
 
 ## F6 — Start API (rolling)

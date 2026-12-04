@@ -13,11 +13,12 @@ for u in \
   sudo cp "${REPO_ROOT}/deploy/systemd/${u}.service" "/etc/systemd/system/${u}.service"
 done
 sudo systemctl daemon-reload
-sudo systemctl enable \
+# --now: enabled alone does not start units; deploy health and LB /health depend on workers + API running.
+sudo systemctl enable --now \
   mana-guruji-api \
   mana-guruji-celery-worker-critical \
   mana-guruji-celery-worker-money \
   mana-guruji-celery-worker-notify
-echo "install_systemd (prod): API + 3 Celery workers enabled."
+echo "install_systemd (prod): API + 3 Celery workers enabled and started."
 echo "Beat: enable/start on ONE host only (default app-1): sudo systemctl enable --now mana-guruji-celery-beat"
 echo "Admin: after admin.env exists: ./deploy/production/install_admin.sh"
