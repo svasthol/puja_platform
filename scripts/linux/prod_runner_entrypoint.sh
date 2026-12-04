@@ -34,4 +34,25 @@ if [[ "${PROD_SKIP_PEER:-0}" == "1" ]]; then
   export PROD_APP2_SSH=
 fi
 
-exec "$@"
+# git reset --hard clears +x; workflow chmod runs before sync — fix here.
+# shellcheck source=ensure_prod_deploy_executable.sh
+source "${REPO_ROOT}/scripts/linux/ensure_prod_deploy_executable.sh"
+
+[[ $# -ge 1 ]] || {
+  echo "[prod_runner_entrypoint] ERROR: missing command" >&2
+  exit 1
+}
+
+# Exit 126 if we exec ./foo.sh without +x — always run deploy shells via bash.
+case "$1" in
+  *.sh)
+    [[ -f "$1" ]] || { echo "[prod_runner_entrypoint] ERROR: not found: $1" >&2; exit 1; }
+    exec bash "$@"
+    ;;
+  bash)
+    exec "$@"
+    ;;
+  *)
+    exec "$@"
+    ;;
+esac

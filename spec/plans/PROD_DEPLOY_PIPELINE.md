@@ -100,6 +100,13 @@ You may duplicate the same names under **Environments → production** for docum
 | **Staging** | GitHub `STAGING_*` + `/etc/mana-guruji/api.env` on stg VM — **no Vault** | [`STAGING_DEPLOY_PIPELINE.md`](./STAGING_DEPLOY_PIPELINE.md) |
 | **Production CI** | Vault on cache-1 only (`prod_runner_entrypoint.sh`) | `/etc/mana-guruji/api.env` on **app nodes** (Phase F) |
 
+### Self-hosted runner pitfalls (fixed in repo)
+
+| Symptom | Cause | Fix |
+|---------|--------|-----|
+| `mktemp ... /run/... Permission denied` | Runner user cannot write `/run` | `TMPDIR=/tmp` in workflow; Vault loader uses `/tmp` |
+| `remote_production_deploy.sh: Permission denied` (exit **126**) | `git reset --hard` drops `+x` on `.sh` | `prod_runner_entrypoint.sh` chmods after sync and runs deploy via **`bash script.sh`**; workflow invokes **`bash prod_runner_entrypoint.sh`** |
+
 ### Runner host (**cache-1**)
 
 1. **OCI Bastion** → SSH to cache-1; install Actions runner (`Linux` / `ARM64`).
