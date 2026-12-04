@@ -91,7 +91,8 @@ if [[ "$RUN_PYTHON_BOOTSTRAP" == "1" ]]; then
 fi
 
 if [[ "$RUN_DB_PROVISION" == "1" ]]; then
-  export REPO_ROOT VENV_DIR
+  export REPO_ROOT VENV_DIR DEPLOY_COMPONENT
+  bash scripts/linux/validate_prod_host_prereqs.sh
   bash scripts/linux/prod_ensure_database.sh
 fi
 
