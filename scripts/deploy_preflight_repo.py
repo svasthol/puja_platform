@@ -39,6 +39,33 @@ def check_g3_sql_migrate_manifest() -> None:
         raise SystemExit("G3 FAIL: empty sql migrate step list")
 
 
+def check_prod_workflow_no_setup_python_on_self_hosted() -> None:
+    """actions/setup-python cannot install arm64 on OL9 self-hosted runners (cache-1)."""
+    path = ROOT / ".github" / "workflows" / "deploy-prod.yml"
+    if not path.is_file():
+        raise SystemExit("CI FAIL: .github/workflows/deploy-prod.yml missing")
+    text = _read(path)
+    # Rough job blocks: top-level "  <id>:" under jobs:
+    job_re = re.compile(
+        r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
+        re.MULTILINE | re.DOTALL,
+    )
+    for job_id, block in job_re.findall(text):
+        runs_on_m = re.search(r"^\s*runs-on:\s*(.+)$", block, re.MULTILINE)
+        if not runs_on_m:
+            continue
+        runs_on = runs_on_m.group(1)
+        if "ubuntu" in runs_on and "self-hosted" not in runs_on:
+            continue
+        if "self-hosted" not in runs_on and "PROD_RUNNER_LABELS" not in runs_on:
+            continue
+        if "setup-python" in block:
+            raise SystemExit(
+                f"CI FAIL: job {job_id!r} is self-hosted but uses setup-python "
+                "(use PROD_VENV_DIR + ci_self_hosted_python_prepare.sh)"
+            )
+
+
 def check_g2_bootstrap() -> None:
     bootstrap = ROOT / "scripts/bootstrap.sh"
     if not bootstrap.is_file():
@@ -57,9 +84,10 @@ def check_g2_bootstrap() -> None:
 def main() -> int:
     check_g1_engine()
     check_g1_sweep()
+    check_prod_workflow_no_setup_python_on_self_hosted()
     check_g2_bootstrap()
     check_g3_sql_migrate_manifest()
-    print("deploy_preflight_repo: G1 + G2 + G3 OK")
+    print("deploy_preflight_repo: G1 + G2 + G3 + prod workflow self-hosted Python OK")
     return 0
 
 
