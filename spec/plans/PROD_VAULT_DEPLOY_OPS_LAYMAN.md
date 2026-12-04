@@ -103,6 +103,8 @@ DATABASE_SUPERUSER_URL=postgresql://postgres:URL_ENCODED_PASSWORD@10.50.1.167:50
 | `DATABASE_MIGRATE_URL` | **db_migrate** (after bootstrap) | `puja_migrate` → **`Mana_Guruji`** |
 | `DATABASE_URL` | **preflight-live** (after bootstrap) | `puja_app` → **`Mana_Guruji`** |
 
+**Do not put in this Vault secret:** `SECRET_KEY`, Razorpay, Setu, Redis — those belong in **`/etc/mana-guruji/api.env`** on app nodes (Phase F). **`migrate.sh` / Alembic** on cache-1 only need the `DATABASE_*` lines above.
+
 **Bootstrap default passwords:** first `bootstrap.sh` creates `puja_migrate` / `puja_app` with password **`dev_password`** ([`bootstrap_puja_*_role.sql`](../../scripts/bootstrap_puja_migrate_role.sql)). You may add migrate/app URLs with `dev_password` **after** bootstrap, then **rotate** and create a **new secret version**.
 
 **URL encoding:** if postgres password contains `/`, `@`, `#`, `%`, encode in the **password segment only** (`/` → `%2F`, `@` → `%40`). Otherwise clients parse the URL wrong.
