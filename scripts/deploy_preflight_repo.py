@@ -64,6 +64,11 @@ def check_prod_workflow_no_setup_python_on_self_hosted() -> None:
                 f"CI FAIL: job {job_id!r} is self-hosted but uses setup-python "
                 "(use PROD_VENV_DIR + ci_self_hosted_python_prepare.sh)"
             )
+        if "./.github/actions/" in block and "actions/checkout" not in block:
+            raise SystemExit(
+                f"CI FAIL: job {job_id!r} uses a local composite action without checkout "
+                "(self-hosted prod jobs use PROD_REPO_DIR on disk — inline run steps instead)"
+            )
 
 
 def check_g2_bootstrap() -> None:
