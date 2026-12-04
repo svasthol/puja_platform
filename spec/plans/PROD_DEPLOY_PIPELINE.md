@@ -105,7 +105,8 @@ You may duplicate the same names under **Environments → production** for docum
 | Symptom | Cause | Fix |
 |---------|--------|-----|
 | `setup-python` **3.12 arm64 not found** on cache-1 | `actions/setup-python` is for GitHub-hosted runners only | Jobs 2–6 use **`PROD_VENV_DIR`** + `bootstrap_python_runtime.sh` — enforced in `deploy_preflight_repo.py` |
-| Same **setup-python** error after merging a fix | **Re-run failed jobs** keeps workflow YAML at the **original run commit** | **Run workflow** again on **`main`** (do not Re-run). `prod-self-hosted-guard` fails `run_attempt > 1` |
+| Same **setup-python** error after merging a fix | **Re-run failed jobs** keeps workflow YAML at the **original run commit** | **Run workflow** again on **`main`** (do not Re-run). Inline guard fails `run_attempt > 1` |
+| `Can't find action.yml` under `.github/actions/...` | Local composite actions need **checkout**; prod jobs use **`PROD_REPO_DIR`** only | Use **inline `run:`** steps on self-hosted prod jobs (no `./.github/actions/` without checkout) |
 | `mktemp ... /run/... Permission denied` | Runner user cannot write `/run` | `TMPDIR=/tmp` in workflow; Vault loader uses `/tmp` |
 | `remote_production_deploy.sh: Permission denied` (exit **126**) | `git reset --hard` drops `+x` on `.sh` | `prod_runner_entrypoint.sh` chmods after sync and runs deploy via **`bash script.sh`**; workflow invokes **`bash prod_runner_entrypoint.sh`** |
 
