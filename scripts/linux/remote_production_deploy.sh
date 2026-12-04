@@ -74,9 +74,7 @@ fi
 cd "$REPO_ROOT"
 
 export DEPLOY_GIT_BRANCH="${DEPLOY_GIT_BRANCH:-deploy-production}"
-# shellcheck source=sync_deploy_git_ref.sh
-source "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
-# ensure_prod_deploy_executable.sh runs at end of sync_deploy_git_ref
+bash "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
 
 api_env="${API_ENV_FILE:-/etc/mana-guruji/api.env}"
 
@@ -91,7 +89,8 @@ if [[ "$RUN_PYTHON_BOOTSTRAP" == "1" ]]; then
 fi
 
 if [[ "$RUN_DB_PROVISION" == "1" ]]; then
-  export REPO_ROOT VENV_DIR
+  export REPO_ROOT VENV_DIR DEPLOY_COMPONENT
+  bash scripts/linux/validate_prod_host_prereqs.sh
   bash scripts/linux/prod_ensure_database.sh
 fi
 
