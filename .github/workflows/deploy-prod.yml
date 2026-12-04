@@ -75,9 +75,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/sync_deploy_git_ref.sh
           "${VENV_DIR}/bin/pip" install -q "psycopg[binary]==3.2.13" 2>/dev/null || pip install "psycopg[binary]==3.2.13"
-          ./scripts/linux/prod_runner_entrypoint.sh "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
+          bash scripts/linux/prod_runner_entrypoint.sh "${VENV_DIR}/bin/python" scripts/deploy_preflight_live.py
 
   db-migrate:
     name: "3 · Database (provision / bootstrap / migrate)"
@@ -101,9 +100,7 @@ jobs:
           set -euo pipefail
           export RESTART_SERVICES=0 PROD_BEAT_ON_THIS_HOST=0 PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/remote_production_deploy.sh \
-            scripts/linux/validate_prod_host_prereqs.sh scripts/linux/prod_ensure_database.sh
-          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/remote_production_deploy.sh
+          bash scripts/linux/prod_runner_entrypoint.sh scripts/linux/remote_production_deploy.sh
 
   backend-api:
     name: "4 · Backend API (rolling app nodes)"
@@ -129,8 +126,7 @@ jobs:
           set -euo pipefail
           export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh scripts/linux/remote_production_deploy.sh
-          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
+          bash scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
       - name: Health (app-1 via SSH)
         env:
           GIT_REF: origin/${{ inputs.git_ref }}
@@ -140,8 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_ssh_health.sh
-          ./scripts/linux/prod_runner_entrypoint.sh bash -c './scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH"'
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH"'
 
   celery-workers:
     name: "5 · Celery workers + beat"
@@ -167,8 +162,7 @@ jobs:
           set -euo pipefail
           export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
-          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
+          bash scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
 
   admin-ui:
     name: "6 · Admin UI (Next.js :3000)"
@@ -195,8 +189,7 @@ jobs:
           set -euo pipefail
           export PROD_FLEET_ORCHESTRATOR=1
           cd "${REPO_ROOT}"
-          chmod +x scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
-          ./scripts/linux/prod_runner_entrypoint.sh ./scripts/linux/prod_fleet_exec.sh
+          bash scripts/linux/prod_runner_entrypoint.sh scripts/linux/prod_fleet_exec.sh
 
   deploy-summary:
     name: "7 · Summary"

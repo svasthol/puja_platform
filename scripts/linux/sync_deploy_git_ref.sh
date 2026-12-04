@@ -34,3 +34,8 @@ if [[ "${DEPLOYED_SHA}" != "${REMOTE_SHA}" ]]; then
   exit 1
 fi
 log "OK @ ${DEPLOYED_SHA} — $(git log -1 --oneline)"
+
+if [[ -f "${REPO_ROOT}/scripts/linux/ensure_prod_deploy_executable.sh" ]]; then
+  # shellcheck source=ensure_prod_deploy_executable.sh
+  source "${REPO_ROOT}/scripts/linux/ensure_prod_deploy_executable.sh"
+fi

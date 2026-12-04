@@ -76,8 +76,7 @@ cd "$REPO_ROOT"
 export DEPLOY_GIT_BRANCH="${DEPLOY_GIT_BRANCH:-deploy-production}"
 # shellcheck source=sync_deploy_git_ref.sh
 source "${REPO_ROOT}/scripts/linux/sync_deploy_git_ref.sh"
-
-chmod +x scripts/linux/*.sh scripts/migrate.sh scripts/bootstrap.sh 2>/dev/null || true
+# ensure_prod_deploy_executable.sh runs at end of sync_deploy_git_ref
 
 api_env="${API_ENV_FILE:-/etc/mana-guruji/api.env}"
 
@@ -88,12 +87,12 @@ if [[ "$RUN_PYTHON_BOOTSTRAP" == "1" ]]; then
   else
     export INSTALL_SYSTEM="${INSTALL_SYSTEM:-0}"
   fi
-  ./scripts/linux/bootstrap_python_runtime.sh
+  bash scripts/linux/bootstrap_python_runtime.sh
 fi
 
 if [[ "$RUN_DB_PROVISION" == "1" ]]; then
   export REPO_ROOT VENV_DIR
-  ./scripts/linux/prod_ensure_database.sh
+  bash scripts/linux/prod_ensure_database.sh
 fi
 
 if [[ "$RUN_DB_BOOTSTRAP" == "1" ]]; then
@@ -110,13 +109,13 @@ if [[ "$RUN_DB_BOOTSTRAP" == "1" ]]; then
     log "ERROR: DATABASE_ADMIN_URL not set and ${api_env} missing"
     exit 1
   fi
-  ./scripts/bootstrap.sh
+  bash scripts/bootstrap.sh
 fi
 
 if [[ "$RUN_MIGRATE" == "1" ]]; then
   chmod +x scripts/linux/validate_prod_host_prereqs.sh 2>/dev/null || true
   export VENV_DIR DEPLOY_COMPONENT
-  ./scripts/linux/validate_prod_host_prereqs.sh
+  bash scripts/linux/validate_prod_host_prereqs.sh
   if [[ -n "${DATABASE_ADMIN_URL:-}" || -n "${DATABASE_MIGRATE_URL:-}" ]]; then
     export DATABASE_URL="${DATABASE_MIGRATE_URL:-${DATABASE_ADMIN_URL}}"
     export ENV_FILE="${ENV_FILE:-/tmp/mana-guruji-migrate.env}"
@@ -131,7 +130,7 @@ if [[ "$RUN_MIGRATE" == "1" ]]; then
     exit 1
   fi
   export VENV_DIR
-  ./scripts/migrate.sh
+  bash scripts/migrate.sh
   log "post-migrate: check_tds_readiness --strict"
   "${VENV_DIR}/bin/python" scripts/check_tds_readiness.py --strict
 fi
