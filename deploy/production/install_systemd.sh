@@ -19,6 +19,17 @@ sudo systemctl enable --now \
   mana-guruji-celery-worker-critical \
   mana-guruji-celery-worker-money \
   mana-guruji-celery-worker-notify
-echo "install_systemd (prod): API + 3 Celery workers enabled and started."
+for u in mana-guruji-api \
+  mana-guruji-celery-worker-critical \
+  mana-guruji-celery-worker-money \
+  mana-guruji-celery-worker-notify; do
+  if ! sudo systemctl is-active --quiet "$u"; then
+    echo "install_systemd (prod): ERROR ${u} not active after enable --now" >&2
+    sudo systemctl status "$u" --no-pager || true
+    sudo journalctl -u "$u" -n 30 --no-pager || true
+    exit 1
+  fi
+done
+echo "install_systemd (prod): API + 3 Celery workers enabled and started (verified active)."
 echo "Beat: enable/start on ONE host only (default app-1): sudo systemctl enable --now mana-guruji-celery-beat"
 echo "Admin: after admin.env exists: ./deploy/production/install_admin.sh"

@@ -18,6 +18,7 @@ RUN_SYSTEMD_INSTALL=0
 RUN_ADMIN_DEPLOY=0
 RUN_API_RESTART=0
 RUN_CELERY_RESTART=0
+DID_SYSTEMD_INSTALL=0
 
 log() { echo "[remote_production_deploy] $*"; }
 
@@ -142,6 +143,9 @@ if [[ "$RUN_SYSTEMD_INSTALL" == "1" ]]; then
   chmod +x deploy/production/install_systemd.sh deploy/production/install_admin.sh
   bash deploy/production/install_systemd.sh
   UNITS_ONLY=1 bash deploy/production/install_admin.sh || true
+  DID_SYSTEMD_INSTALL=1
+  RUN_API_RESTART=0
+  RUN_CELERY_RESTART=0
 fi
 
 if [[ "$RUN_ADMIN_DEPLOY" == "1" ]]; then
@@ -154,8 +158,15 @@ if [[ "$RUN_ADMIN_DEPLOY" == "1" ]]; then
   fi
 fi
 
+systemd_unit_installed() {
+  # Prefer on-disk unit path — list-unit-files | grep can false-negative under opc+pipefail on OL9.
+  local u="$1"
+  [[ -f "/etc/systemd/system/${u}.service" ]] && return 0
+  systemctl list-unit-files --no-legend --no-pager 2>/dev/null | grep -qF "${u}.service"
+}
+
 restart_api() {
-  if systemctl list-unit-files | grep -qF mana-guruji-api.service; then
+  if systemd_unit_installed mana-guruji-api; then
     sudo systemctl restart mana-guruji-api
   else
     log "ERROR: mana-guruji-api.service not installed — run install_systemd"
@@ -178,13 +189,13 @@ restart_celery() {
   local restarted=0
   local units=()
   for u in mana-guruji-celery-worker-critical mana-guruji-celery-worker-money mana-guruji-celery-worker-notify; do
-    if systemctl list-unit-files | grep -qF "${u}.service"; then
+    if systemd_unit_installed "$u"; then
       sudo systemctl restart "$u"
       units+=("$u")
       restarted=1
     fi
   done
-  if [[ "$restarted" == "0" ]] && systemctl list-unit-files | grep -qF mana-guruji-celery-worker.service; then
+  if [[ "$restarted" == "0" ]] && systemd_unit_installed mana-guruji-celery-worker; then
     log "Using legacy single celery worker unit (must include reconcile queue)"
     sudo systemctl restart mana-guruji-celery-worker
     units+=(mana-guruji-celery-worker)
@@ -199,7 +210,7 @@ restart_celery() {
     assert_systemd_active "$u"
   done
   if [[ "$PROD_BEAT_ON_THIS_HOST" == "1" ]]; then
-    if systemctl list-unit-files | grep -qF mana-guruji-celery-beat.service; then
+    if systemd_unit_installed mana-guruji-celery-beat; then
       sudo systemctl restart mana-guruji-celery-beat
       assert_systemd_active mana-guruji-celery-beat
     else
@@ -209,8 +220,14 @@ restart_celery() {
 }
 
 is_app_runtime_host() {
-  systemctl list-unit-files 2>/dev/null | grep -qF mana-guruji-api.service
+  systemd_unit_installed mana-guruji-api
 }
+
+if [[ "$DID_SYSTEMD_INSTALL" == "1" ]]; then
+  log "post-install_systemd: restart API + Celery on this host"
+  restart_api
+  restart_celery
+fi
 
 if [[ "$RUN_API_RESTART" == "1" ]]; then
   if is_app_runtime_host; then
