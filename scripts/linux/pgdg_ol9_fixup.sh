@@ -10,16 +10,25 @@ PGDG_GPG_URLS=(
   "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
 )
 
+# bootstrap_python_runtime runs as opc — repo files and rpm --import need elevated privs.
+pgdg_sudo() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
 pgdg_import_all_keys() {
   local tmp url f
   tmp="$(mktemp /var/tmp/pgdg-gpg.XXXXXX)"
   for url in "${PGDG_GPG_URLS[@]}"; do
     if curl -fsSL "$url" -o "$tmp"; then
-      rpm --import "$tmp" 2>/dev/null || true
+      pgdg_sudo rpm --import "$tmp" 2>/dev/null || true
     fi
   done
   for f in /etc/pki/rpm-gpg/PGDG* /etc/pki/rpm-gpg/RPM-GPG-KEY-PGDG*; do
-    [[ -f "$f" ]] && rpm --import "$f" 2>/dev/null || true
+    [[ -f "$f" ]] && pgdg_sudo rpm --import "$f" 2>/dev/null || true
   done
   rm -f "$tmp"
 }
@@ -39,7 +48,7 @@ pgdg_ensure_reporpms() {
   local arch
   arch="$(uname -m)"
   if ! rpm -q pgdg-redhat-repo &>/dev/null; then
-    dnf install -y "https://download.postgresql.org/pub/repos/yum/reporpms/EL-9-${arch}/pgdg-redhat-repo-latest.noarch.rpm"
+    pgdg_sudo dnf install -y "https://download.postgresql.org/pub/repos/yum/reporpms/EL-9-${arch}/pgdg-redhat-repo-latest.noarch.rpm"
   fi
   pgdg_import_all_keys
 }
@@ -53,15 +62,15 @@ pgdg_fixup_ol9_aarch64() {
   local gpg_line
   gpg_line="$(pgdg_gpgkey_repo_line)"
 
-  rm -f /etc/yum.repos.d/pgdg-redhat-all.repo /etc/yum.repos.d/pgdg-redhat.repo
-  rm -f /etc/yum.repos.d/pgdg16-ol9-aarch64.repo
+  pgdg_sudo rm -f /etc/yum.repos.d/pgdg-redhat-all.repo /etc/yum.repos.d/pgdg-redhat.repo
+  pgdg_sudo rm -f /etc/yum.repos.d/pgdg16-ol9-aarch64.repo
   if ls /etc/yum.repos.d/pgdg*.repo >/dev/null 2>&1; then
     while IFS= read -r repo; do
-      [[ -n "$repo" ]] && dnf -qy config-manager --disable "$repo" 2>/dev/null || true
+      [[ -n "$repo" ]] && pgdg_sudo dnf -qy config-manager --disable "$repo" 2>/dev/null || true
     done < <(grep -hoP '^\[\K[^\]]+' /etc/yum.repos.d/pgdg*.repo 2>/dev/null | sort -u)
   fi
 
-  tee /etc/yum.repos.d/pgdg-ol9-aarch64-pinned.repo >/dev/null <<EOF
+  pgdg_sudo tee /etc/yum.repos.d/pgdg-ol9-aarch64-pinned.repo >/dev/null <<EOF
 [pgdg16-ol9-aarch64]
 name=PostgreSQL 16 OL9 aarch64 (PGDG)
 baseurl=https://download.postgresql.org/pub/repos/yum/16/redhat/rhel-9-aarch64
@@ -85,14 +94,14 @@ gpgkey=${gpg_line}
 EOF
 
   pgdg_import_all_keys
-  dnf clean metadata -y 2>/dev/null || true
+  pgdg_sudo dnf clean metadata -y 2>/dev/null || true
 }
 
 pgdg_allow_insecure_repos() {
   # D3 bootstrap only: packages still from official PGDG baseurl over HTTPS.
   if [[ -f /etc/yum.repos.d/pgdg-ol9-aarch64-pinned.repo ]]; then
-    sed -i 's/^gpgcheck=1$/gpgcheck=0/' /etc/yum.repos.d/pgdg-ol9-aarch64-pinned.repo
-    dnf clean packages -y 2>/dev/null || true
+    pgdg_sudo sed -i 's/^gpgcheck=1$/gpgcheck=0/' /etc/yum.repos.d/pgdg-ol9-aarch64-pinned.repo
+    pgdg_sudo dnf clean packages -y 2>/dev/null || true
   fi
 }
 
