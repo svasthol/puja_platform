@@ -54,8 +54,15 @@ fi
 OCI_BIN="$(command -v oci || true)"
 [[ -n "${OCI_BIN}" ]] || { log "ERROR: oci CLI not found — install in ${VENV_DIR} (see PROD_VAULT_DEPLOY_OPS_LAYMAN.md)"; exit 1; }
 
-TMP_DIR="${TMPDIR:-/run}"
-mkdir -p "${TMP_DIR}" 2>/dev/null || TMP_DIR="/tmp"
+# GitHub Actions runner user often cannot write under /run — prefer RUNNER_TEMP or /tmp.
+_vault_tmpdir() {
+  local d
+  for d in "${MANA_GURUJI_VAULT_TMPDIR:-}" "${RUNNER_TEMP:-}" "${TMPDIR:-}" /tmp; do
+    [[ -n "$d" && -d "$d" && -w "$d" ]] && { echo "$d"; return; }
+  done
+  echo /tmp
+}
+TMP_DIR="$(_vault_tmpdir)"
 TMP="$(mktemp "${TMP_DIR}/mana-guruji-vault-orchestrator.XXXXXX.env")"
 chmod 600 "${TMP}"
 cleanup() { rm -f "${TMP}"; }

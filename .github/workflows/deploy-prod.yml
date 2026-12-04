@@ -39,6 +39,7 @@ env:
   PROD_VENV_DIR: ${{ vars.PROD_VENV_DIR || '/opt/mana-guruji/venv' }}
   PROD_FLEET_ORCHESTRATOR: "1"
   PROD_ROLLING_PEER_FIRST: "1"
+  TMPDIR: /tmp
 
 jobs:
   preflight-repo:
@@ -226,6 +227,8 @@ jobs:
           echo ""
           echo "Runner host: **cache-1** (orchestrator). Fleet secrets: **OCI Vault** only — not GitHub."
           echo "Flutter: **Deploy Flutter (mobile)** in PujaPlatformFlutter."
-          if [[ "${{ vars.PROD_DEPLOY_ENABLED }}" != "true" ]]; then
-            echo "⚠ PROD_DEPLOY_ENABLED is not true — only repo preflight runs on hosted runners."
+          if [[ "${{ inputs.component }}" != "preflight_only" ]] && [[ "${{ needs.db-migrate.result }}" == "skipped" ]] && [[ "${{ needs.backend-api.result }}" == "skipped" ]]; then
+            echo "⚠ Fleet/DB jobs were skipped — set **Repository** variable PROD_DEPLOY_ENABLED=true"
+            echo "  (Settings → Secrets and variables → Actions → Variables → **Repository** tab)"
+            echo "  Environment-only variables do not satisfy job if: conditions."
           fi
