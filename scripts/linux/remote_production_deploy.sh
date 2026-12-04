@@ -30,15 +30,15 @@ case "$DEPLOY_COMPONENT" in
     RESTART_SERVICES=0
   ;;
   db_migrate_only)
-    RUN_MIGRATE=1
+    RUN_PYTHON_BOOTSTRAP=1 RUN_MIGRATE=1
     RESTART_SERVICES=0
     ;;
   db_provision_only)
-    RUN_DB_PROVISION=1
+    RUN_PYTHON_BOOTSTRAP=1 RUN_DB_PROVISION=1
     RESTART_SERVICES=0
     ;;
   db_bootstrap_only)
-    RUN_DB_BOOTSTRAP=1
+    RUN_PYTHON_BOOTSTRAP=1 RUN_DB_BOOTSTRAP=1
     RESTART_SERVICES=0
     ;;
   backend_only)
@@ -80,11 +80,15 @@ api_env="${API_ENV_FILE:-/etc/mana-guruji/api.env}"
 
 if [[ "$RUN_PYTHON_BOOTSTRAP" == "1" ]]; then
   export VENV_DIR
-  if [[ "$DEPLOY_COMPONENT" == "celery_only" ]]; then
-    export INSTALL_SYSTEM=0
-  else
-    export INSTALL_SYSTEM="${INSTALL_SYSTEM:-0}"
-  fi
+  case "$DEPLOY_COMPONENT" in
+    db_provision_only|db_bootstrap_only|db_migrate_only|celery_only)
+      export INSTALL_SYSTEM=0
+      ;;
+    *)
+      export INSTALL_SYSTEM="${INSTALL_SYSTEM:-0}"
+      ;;
+  esac
+  log "venv + requirements (bootstrap_python_runtime) before DB/app work"
   bash scripts/linux/bootstrap_python_runtime.sh
 fi
 
