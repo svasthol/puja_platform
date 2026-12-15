@@ -6,6 +6,7 @@ This script remains for one-off DB repair on existing verified pujaris.
 """
 from __future__ import annotations
 
+import os
 import sys
 
 import psycopg
@@ -13,8 +14,13 @@ import psycopg
 DSN = (
     sys.argv[1]
     if len(sys.argv) > 1
-    else "postgresql://postgres:Mahadeva123@localhost:5432/Mana_Guruji"
+    else os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_ADMIN_URL")
 )
+if not DSN:
+    sys.exit(
+        "Usage: sync_partner_dispatch_readiness.py <postgresql-dsn>  "
+        "(or set DATABASE_URL / DATABASE_ADMIN_URL)"
+    )
 
 ENSURE_SERVICE_AREA = """
 INSERT INTO service_areas (city, zone_name, is_active)

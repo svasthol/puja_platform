@@ -38,3 +38,6 @@ firebase-service-account.json
 # Local E2E log capture (see logs/README.md) — keep README + .gitkeep only
 logs/*.log
 logs/archive/
+
+# Local QA scratch (never commit credentials or API logs)
+_qa_tmp/
