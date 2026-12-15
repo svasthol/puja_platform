@@ -37,7 +37,7 @@ def _migrate_database_url() -> str:
 
 
 # Do not config.set_main_option("sqlalchemy.url", ...): ConfigParser treats % as
-# interpolation (breaks URL-encoded passwords, e.g. Mahadeva%40123). Use env/settings below.
+# interpolation (breaks URL-encoded passwords in DSNs). Use env/settings below.
 _migrate_url = _migrate_database_url()
 
 if config.config_file_name:

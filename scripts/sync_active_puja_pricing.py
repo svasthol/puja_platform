@@ -1,10 +1,20 @@
 """Backfill pujari_pricing for active catalogue pujas (run after admin adds a puja)."""
 from __future__ import annotations
 
-import psycopg
+import os
 import sys
 
-DSN = sys.argv[1] if len(sys.argv) > 1 else "postgresql://postgres:Mahadeva123@localhost:5432/Mana_Guruji"
+import psycopg
+
+DSN = (
+    sys.argv[1]
+    if len(sys.argv) > 1
+    else os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_ADMIN_URL")
+)
+if not DSN:
+    sys.exit(
+        "Usage: sync_active_puja_pricing.py <postgresql-dsn>  (or set DATABASE_URL / DATABASE_ADMIN_URL)"
+    )
 
 SQL = """
 INSERT INTO pujari_pricing (id, pujari_id, puja_id, base_price)
