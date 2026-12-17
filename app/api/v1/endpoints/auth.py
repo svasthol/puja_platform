@@ -33,6 +33,7 @@ import uuid
 import jwt as pyjwt
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status as http
+from fastapi.responses import JSONResponse
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -310,6 +311,9 @@ async def _resolve_refresh_session(
     return claims, sess
 
 
+REFRESH_RACE_GRACE = dt.timedelta(seconds=30)
+
+
 @router.post("/refresh", response_model=TokenPair)
 async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db_txn)):
     claims, sess = await _resolve_refresh_session(db, payload.refresh_token, verify_exp=True)
@@ -319,6 +323,13 @@ async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db_txn
         raise HTTPException(http.HTTP_401_UNAUTHORIZED, "Session revoked or unknown")
 
     if sess.revoked_at is not None:
+        # Requests from one phone can race: the loser arrives moments after rotation or
+        # sign-out. Refuse it, but do not treat it as theft.
+        if (
+            sess.revoked_reason in ("rotated", "logout")
+            and now - sess.revoked_at <= REFRESH_RACE_GRACE
+        ):
+            raise HTTPException(http.HTTP_401_UNAUTHORIZED, "Session revoked or unknown")
         # A previously-rotated (or logged-out) token is being replayed. Treat as
         # theft: kill every live session for this user+context so the attacker's
         # rotated descendant dies too (standard reuse-detection response).
@@ -336,7 +347,12 @@ async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db_txn
             user_id=str(sess.user_id),
             app_context=sess.app_context,
         )
-        raise HTTPException(http.HTTP_401_UNAUTHORIZED, "Session revoked or unknown")
+        # Return, not raise: get_db_txn rolls back on an exception, which would undo
+        # the revocation above.
+        return JSONResponse(
+            status_code=http.HTTP_401_UNAUTHORIZED,
+            content={"detail": "Session revoked or unknown"},
+        )
 
     if sess.expires_at <= now:
         raise HTTPException(http.HTTP_401_UNAUTHORIZED, "Session expired")
