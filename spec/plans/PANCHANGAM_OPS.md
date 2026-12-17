@@ -71,7 +71,13 @@ Phase 4 (`P-PANCHANGAM-DEPLOY`) documents EC2/Docker checklist for the separate 
 git clone https://github.com/suhasatluri/telugu-panchangam-app.git
 cd telugu-panchangam-app
 npm ci
-npm run dev   # :3001 (admin_ui owns :3000)
+npm run build
+PORT=3001 npm run start   # prod-style; admin_ui owns :3000
+
+# Prod/staging app nodes (app-1 + app-2): systemd like admin UI
+chmod +x deploy/production/install_panchangam.sh
+./deploy/production/install_panchangam.sh
+# Per host: set PANCHANGAM_VENDOR_URL=http://127.0.0.1:3001/api/panchangam in api.env
 ```
 
 **Windows troubleshooting:**
