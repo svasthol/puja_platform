@@ -1,0 +1,19 @@
+[Unit]
+Description=Mana Guruji Panchangam engine (telugu-panchangam-app Next.js API)
+After=network.target
+
+[Service]
+Type=simple
+User=opc
+Group=opc
+WorkingDirectory=/opt/mana-guruji/src/puja_platform/telugu-panchangam-app
+Environment=NODE_ENV=production
+Environment=PORT=3001
+Environment=PATH=/usr/bin:/usr/local/bin
+# Vendor API for puja_platform PANCHANGAM_VENDOR_URL (bind VPC; restrict :3001 in SG/firewall).
+ExecStart=/opt/mana-guruji/src/puja_platform/telugu-panchangam-app/node_modules/.bin/next start --hostname 0.0.0.0 --port 3001
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
