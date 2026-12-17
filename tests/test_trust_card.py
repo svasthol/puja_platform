@@ -13,9 +13,6 @@ from app.core.dependencies import Principal
 from app.schemas.admin_kyc import PublicNameApproveRequest
 from app.services.trust_card import customer_display_name, normalize_public_name_candidate
 
-# Restore platform_settings after each test (feature_trust_card_enabled) so runs stay rerunnable.
-pytestmark = pytest.mark.usefixtures("restore_platform_settings")
-
 CUSTOMER = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
 PUJARI_USER = uuid.UUID("bbbbbbbb-0000-0000-0000-000000000001")
 PUJARI = uuid.UUID("cccccccc-0000-0000-0000-000000000001")

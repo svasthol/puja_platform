@@ -245,14 +245,11 @@ def uniq():
     return U()
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(autouse=True)
 async def restore_platform_settings(engine):
-    """Snapshot platform_settings and restore it after the test so a suite run
+    """Snapshot platform_settings and restore after every test so a suite run
     never leaves admin config mutated — keeps the dev DB and mg_freshtest
-    rerunnable. Apply to a whole test module with:
-
-        pytestmark = pytest.mark.usefixtures("restore_platform_settings")
-    """
+    rerunnable without per-module pytestmark."""
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as s:
         before = {
