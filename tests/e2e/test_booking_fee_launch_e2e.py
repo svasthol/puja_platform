@@ -178,8 +178,15 @@ def test_tds_null_entity_type_raises():
         )
 
 
-def test_tds_crossing_five_lakh_on_full_gross():
-    """Sprint 2 preview — 0.1% on full txn when FY crosses ₹5L."""
+def test_tds_crossing_five_lakh_excess_slice():
+    """TDS v3 — 0.1% on the excess slice above ₹5L on the crossing booking.
+
+    FY moves ₹4.90L → ₹5.10L on a ₹20,000 booking, so only the ₹10,000 above the
+    ₹5L threshold is taxable: 0.1% × ₹10,000 = ₹10.00. Per
+    spec/plans/TDS_V3_IMPLEMENTATION.md the crossing base is ``excess_slice``
+    (tax ``min(amount, fy_after − ₹5L)`` on crossing), not the full gross. The
+    old 'full_gross' expectation of ₹20.00 was stale.
+    """
     rate, tds = tds_on_facilitation(
         entity_type="individual",
         pan_on_file=True,
@@ -188,12 +195,7 @@ def test_tds_crossing_five_lakh_on_full_gross():
         pan_status="operative",
     )
     assert rate == Decimal("0.001")
-    # NOTE: expected value left unchanged per review instruction #4. The default
-    # config crossing base is 'excess_slice', so the code yields 10.00 (0.1% of the
-    # 10,000 excess over ₹5L), not 20.00 (0.1% of the full 20,000). This assertion
-    # encodes the obsolete 'full_gross' contract and is reported as a stale
-    # expectation / possible app bug rather than edited.
-    assert tds == Decimal("20.00")
+    assert tds == Decimal("10.00")
 
 
 def test_e2e_ui_refund_matrix_aligns_with_pricing():

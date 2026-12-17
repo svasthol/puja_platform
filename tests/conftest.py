@@ -27,6 +27,7 @@ would prove nothing. Run:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -242,3 +243,52 @@ def uniq():
             return str(uuid.uuid4())
 
     return U()
+
+
+@pytest_asyncio.fixture
+async def restore_platform_settings(engine):
+    """Snapshot platform_settings and restore it after the test so a suite run
+    never leaves admin config mutated — keeps the dev DB and mg_freshtest
+    rerunnable. Apply to a whole test module with:
+
+        pytestmark = pytest.mark.usefixtures("restore_platform_settings")
+    """
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as s:
+        before = {
+            k: v
+            for k, v in (
+                await s.execute(text("SELECT key, value_json FROM platform_settings"))
+            ).all()
+        }
+    yield
+    async with maker() as s:
+        async with s.begin():
+            after = {
+                k: v
+                for k, v in (
+                    await s.execute(text("SELECT key, value_json FROM platform_settings"))
+                ).all()
+            }
+            for key, val in after.items():
+                if key not in before:
+                    await s.execute(
+                        text("DELETE FROM platform_settings WHERE key = :k"), {"k": key}
+                    )
+                elif val != before[key]:
+                    await s.execute(
+                        text(
+                            "UPDATE platform_settings SET value_json = CAST(:v AS jsonb), "
+                            "updated_at = now() WHERE key = :k"
+                        ),
+                        {"k": key, "v": json.dumps(before[key])},
+                    )
+            for key, val in before.items():
+                if key not in after:
+                    await s.execute(
+                        text(
+                            "INSERT INTO platform_settings (key, value_json) "
+                            "VALUES (:k, CAST(:v AS jsonb))"
+                        ),
+                        {"k": key, "v": json.dumps(val)},
+                    )

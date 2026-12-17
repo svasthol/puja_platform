@@ -16,6 +16,9 @@ from app.schemas.relationship_manager import (
 )
 from app.services.relationship_manager import assign_rm_on_confirm
 
+# Restore platform_settings after each test (trust card, RM id) so runs stay rerunnable.
+pytestmark = pytest.mark.usefixtures("restore_platform_settings")
+
 CUSTOMER = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
 PUJARI_USER = uuid.UUID("bbbbbbbb-0000-0000-0000-000000000001")
 PUJARI = uuid.UUID("cccccccc-0000-0000-0000-000000000001")

@@ -14,6 +14,9 @@ from app.core.dependencies import Principal
 from app.schemas.admin_bookings import AdminReassignRequest
 from app.schemas.admin_refunds import RefundOverrideRequest
 
+# Restore platform_settings after each test (refund caps) so runs stay rerunnable.
+pytestmark = pytest.mark.usefixtures("restore_platform_settings")
+
 CUSTOMER = "aaaaaaaa-0000-0000-0000-000000000001"
 PUJARI_USER = "bbbbbbbb-0000-0000-0000-000000000001"
 PUJARI_USER2 = "bbbbbbbb-0000-0000-0000-000000000002"

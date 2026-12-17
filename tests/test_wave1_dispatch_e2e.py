@@ -22,6 +22,9 @@ from tests.test_inbox_cap import (
     _unique_slot_time,
 )
 
+# Restore platform_settings after each test (default_relationship_manager_id) so runs stay rerunnable.
+pytestmark = pytest.mark.usefixtures("restore_platform_settings")
+
 
 def _eligible_pujari_ids_sync(booking_id: str) -> list[str]:
     """Same candidate pool as ``dispatch._dispatch_round`` (launch SQL)."""
