@@ -211,12 +211,14 @@ Sequential waves (brand → panchangam ribbon → profile). Checkboxes and evide
 
 | ID | Status | Notes |
 |---|---|---|
-| PL-W0 | IN_PROGRESS | Signing + `build_prod_aab.py` merged (`PujaPlatformFlutter` PR #18); customer **1.0.0+2** AAB release-signed; `main` = `dev` @ `3d19a01`; tag `mobile-1.0.0+2-customer`. **Open:** W0.12 prod OTP SMS (`P-SMS-DLT`), W0.14 panchangam on prod (`P-PANCHANGAM-DEPLOY`), partner internal AAB, W0.R Play recheck gates, W0.2 repo private / `main` promote (backend) |
-| PL-W1 | COMPLETED | Emblem + home header on Play internal; `--check-emblem` OK; merged PR #18 / `3d19a01` |
-| PL-W2 | IN_PROGRESS | Ribbon trim **code** merged (W2.D1: keep Rahu + Yama; W2.D2: hide “Ends…”, **at sunrise** labels). **Open:** W2.1 spec PR (`spec/**/*.md` only), prod data → ribbon shows ready state, W2.R device recheck vs calendar |
-| PL-W3A | IN_PROGRESS | `feature/customer-me-profile` — `me_profile.py`, `tests/test_me_account.py` (22 pass local); **not merged to `dev`**. Next: PR → staging smoke → `dev`→`main` prod deploy (W3A.P*) |
-| PL-W3B | IN_PROGRESS | Account UI + client merged Flutter PR #18; on Play **1.0.0+2**. **Blocked:** profile save until **PL-W3A** prod (W3B.14). **Open:** W3B.8 widget tests, W3B.R recheck after 3A live |
-| PL-W3C | PENDING | Account deletion — **production track** only (not internal testing) |
+| PL-W0 | IN_PROGRESS | **Done:** release signing, `build_prod_aab.py`, customer Play internal **1.0.0+2** (tag `mobile-1.0.0+2-customer`); Flutter/backend promoted (`PujaPlatformFlutter` main `34c2a04`, `puja_platform` main `0f2b7fa`). **Open:** W0.12 prod OTP SMS (`P-SMS-DLT`); W0.14 panchangam rows on prod (`P-PANCHANGAM-DEPLOY`); partner internal AAB; W0.R full Play recheck matrix; W0.2 repo private + rotate any leaked dev creds |
+| PL-W1 | COMPLETED | Header emblem + Namaskaram on home; `--check-emblem` OK; shipped on internal **1.0.0+2** (`PujaPlatformFlutter` PR #18) |
+| PL-W2 | IN_PROGRESS | Ribbon trim **code** merged (keep Rahu + Yama; hide “Ends…”; **at sunrise** on tithi/nakshatra). **Open:** W2.1 spec-only PR; prod `GET /v1/panchangam` data (ribbon retry until deploy); W2.R calendar/device recheck |
+| PL-W3A | IN_PROGRESS | **Done:** PR [#68](https://github.com/svasthol/puja_platform/pull/68) → `dev`; promote [#69](https://github.com/svasthol/puja_platform/pull/69) → **`main` `0f2b7fa`**; `pytest tests/test_me_account.py` 22 pass; **staging** `GET`/`PUT /v1/me` smoke. **Next:** **prod deploy** from `main` + W3A.P2 prod smoke → then **COMPLETED** |
+| PL-W3B | IN_PROGRESS | **Done:** Account UI (PR #18); Save fixes #19/#20; promote [#21](https://github.com/svasthol/PujaPlatformFlutter/pull/21) → **`main` `34c2a04`**; **staging** profile save sign-off. **Next:** customer **1.0.0+3** AAB (deferred); prod Account recheck after W3A prod; optional W3B.8 widget tests → then **COMPLETED** |
+| PL-W3C | PENDING | Account deletion (in-app + web) — **production track** / closed test; not required to close items 1–3 |
+
+**Next actions (2026-12-17):** (1) Deploy **puja_platform** `main` to **prod** and run W3A.P2. (2) When ready, build/upload customer **versionCode 3** from Flutter `main` and run W3B.R on prod API. (3) Ops: prod OTP + panchangam deploy. (4) Optional: W2.1 spec PR, W3C before production promotion.
 
 ---
 

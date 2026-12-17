@@ -1,8 +1,8 @@
 # Pre–go-live plan — items 1–3
 
-**Plan status:** Active 2026-12-17 — STATUS rows `PL-W0`…`PL-W3C` updated on `puja_platform` `feature/customer-me-profile` (commit with STATUS). Flutter pre-live shipped on `PujaPlatformFlutter@3d19a01` (`main` = `dev`).
+**Plan status:** Active 2026-12-17 — STATUS rows `PL-W0`…`PL-W3C` on `docs/pre-live-status-dec17`. Profile code on **`main`** both repos; formal W3A/W3B sign-off after prod deploy + build **1.0.0+3**.
 
-Checked against `puja_platform@fee914c` (dev) and `PujaPlatformFlutter@3d19a01` (release line; folder `mana_guruji_mobile`).
+Checked against `puja_platform@0f2b7fa` (`main`) / `8d66924` (`dev`) and `PujaPlatformFlutter@34c2a04` (`main`; folder `mana_guruji_mobile`).
 
 ## How we track
 
@@ -83,8 +83,9 @@ While a wave is in recheck, STATUS stays `IN_PROGRESS` with "recheck" in Notes. 
 
 | Wave | Branch | PR | Commit | Staging | Prod API | Customer version | Partner version | Signed off by / date |
 |---|---|---|---|---|---|---|---|---|
-| 0–2 (Flutter) | `feature/pre-live-internal-build` | [#18](https://github.com/svasthol/PujaPlatformFlutter/pull/18) | `3d19a01` | — | `https://api.managuruji.in` | **1.0.0+2** internal | partner not uploaded | 2026-12-16 internal customer AAB; W0/W2 sign-off incomplete |
-| 3A | `feature/customer-me-profile` | (open) | — | pending merge | pending | — | — | |
+| 0–2 (Flutter) | `feature/pre-live-internal-build` → `dev` | [#18](https://github.com/svasthol/PujaPlatformFlutter/pull/18) | `3d19a01` | staging APK OK for profile | `https://api.managuruji.in` | **1.0.0+2** Play internal | partner not uploaded | 2026-12-16 AAB; W2 ribbon data still ops |
+| 3A (API) | `feature/customer-me-profile` | [#68](https://github.com/svasthol/puja_platform/pull/68) | `8d66924` | `api-stg` profile save OK | pending deploy @ `0f2b7fa` | — | — | merge [#69](https://github.com/svasthol/puja_platform/pull/69) to `main` 2026-12-17 |
+| 3B (UI) | pre-live + `bug/account-profile-*` | [#19](https://github.com/svasthol/PujaPlatformFlutter/pull/19) [#20](https://github.com/svasthol/PujaPlatformFlutter/pull/20) | `dfc95f6` / `main` `34c2a04` via [#21](https://github.com/svasthol/PujaPlatformFlutter/pull/21) | staging Save OK | after 3A prod | **+3** planned | — | 2026-12-17 staging sign-off; prod build deferred |
 
 ---
 
