@@ -1,4 +1,9 @@
-"""26Q export — ledger net TDS and taxable-base net for a period."""
+"""26Q export — ledger net TDS and taxable-base net for a period.
+
+Each test provisions a brand-new pujari and asserts only that pujari's row, so the
+suite is rerunnable against a persistent dev DB without teardown (the ledger has no
+cascade that clears these rows, and the export groups by pujari across the period).
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -10,7 +15,6 @@ import pytest
 from sqlalchemy import text
 
 from scripts.export_tds_26q import fetch_export_rows
-from tests.test_tds_accrual_decouple import PUJARI_ID, _insert_booking
 
 pytestmark = pytest.mark.booking_fee_launch
 
@@ -29,34 +33,58 @@ def _sync_url() -> str:
     )
 
 
+async def _fresh_pujari(session) -> uuid.UUID:
+    """A unique, verified pujari per run — keeps the export assertions rerunnable."""
+    uid = uuid.uuid4()
+    pid = uuid.uuid4()
+    phone = "+91" + str(uid.int).zfill(10)[:10]
+    await session.execute(
+        text("INSERT INTO users (id, full_name, phone) VALUES (:uid, '26Q Export Test', :ph)"),
+        {"uid": str(uid), "ph": phone},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO pujaris (id, user_id, verification_status) "
+            "VALUES (:pid, :uid, 'verified')"
+        ),
+        {"pid": str(pid), "uid": str(uid)},
+    )
+    return pid
+
+
 async def _insert_ledger_row(
     session,
     *,
+    pujari_id: uuid.UUID,
     entry_type: str,
     gross: Decimal,
     tds: Decimal,
     created_at: dt.datetime,
-    booking_id: uuid.UUID | None = None,
 ) -> None:
+    # booking_id NULL: the export groups by pujari, and the per-booking accrual unique
+    # index excludes NULLs, so a run needs no bookings and cannot collide with another.
     await session.execute(
         text(
             """
             INSERT INTO pujari_tds_facilitation_ledger (
                 id, pujari_id, booking_id, entry_type, gross_amount, tds_amount, fy_start, created_at
             ) VALUES (
-                gen_random_uuid(), :pid, :bid, :et, :gross, :tds, '2025-04-01', :created_at
+                gen_random_uuid(), :pid, NULL, :et, :gross, :tds, '2025-04-01', :created_at
             )
             """
         ),
         {
-            "pid": str(PUJARI_ID),
-            "bid": str(booking_id) if booking_id else None,
+            "pid": str(pujari_id),
             "et": entry_type,
             "gross": str(gross),
             "tds": str(tds),
             "created_at": created_at,
         },
     )
+
+
+def _row_for(rows: list[dict[str, str]], pujari_id: uuid.UUID) -> dict[str, str] | None:
+    return next((r for r in rows if r["pujari_id"] == str(pujari_id)), None)
 
 
 @pytest.mark.asyncio
@@ -66,43 +94,40 @@ async def test_export_ledger_net_two_accruals_one_reversal(engine, seed):
     maker = __import__(
         "sqlalchemy.ext.asyncio", fromlist=["async_sessionmaker"]
     ).async_sessionmaker(engine, expire_on_commit=False)
-    b1, b2, b3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     async with maker() as session:
         async with session.begin():
-            await _insert_booking(session, b1)
-            await _insert_booking(session, b2)
-            await _insert_booking(session, b3)
+            pid = await _fresh_pujari(session)
             await _insert_ledger_row(
                 session,
+                pujari_id=pid,
                 entry_type="accrual",
                 gross=Decimal("1000"),
                 tds=Decimal("10.00"),
                 created_at=_MAR_2026,
-                booking_id=b1,
             )
             await _insert_ledger_row(
                 session,
+                pujari_id=pid,
                 entry_type="accrual",
                 gross=Decimal("500"),
                 tds=Decimal("5.00"),
                 created_at=_MAR_2026 + dt.timedelta(days=1),
-                booking_id=b2,
             )
             await _insert_ledger_row(
                 session,
+                pujari_id=pid,
                 entry_type="reversal",
                 gross=Decimal("200"),
                 tds=Decimal("3.00"),
                 created_at=_MAR_2026 + dt.timedelta(days=2),
-                booking_id=b3,
             )
 
     with psycopg.connect(_sync_url()) as conn:
         rows = fetch_export_rows(conn, period_start=_MAR_START, period_end=_MAR_END)
 
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["pujari_id"] == str(PUJARI_ID)
+    row = _row_for(rows, pid)
+    assert row is not None, "the fresh pujari must appear in the period export"
+    assert row["pujari_id"] == str(pid)
     assert Decimal(row["amount_on_which_tds_deducted"]) == Decimal("1300.00")
     assert Decimal(row["tds_deducted"]) == Decimal("12.00")
     assert row["first_txn_date"] == "2099-01-15"
@@ -118,31 +143,31 @@ async def test_export_excludes_fully_reversed_pujari(engine, seed):
     maker = __import__(
         "sqlalchemy.ext.asyncio", fromlist=["async_sessionmaker"]
     ).async_sessionmaker(engine, expire_on_commit=False)
-    bid = uuid.uuid4()
     async with maker() as session:
         async with session.begin():
-            await _insert_booking(session, bid)
+            pid = await _fresh_pujari(session)
             await _insert_ledger_row(
                 session,
+                pujari_id=pid,
                 entry_type="accrual",
                 gross=Decimal("100"),
                 tds=Decimal("10.00"),
                 created_at=_APR_2026,
-                booking_id=bid,
             )
             await _insert_ledger_row(
                 session,
+                pujari_id=pid,
                 entry_type="reversal",
                 gross=Decimal("100"),
                 tds=Decimal("10.00"),
                 created_at=_APR_2026 + dt.timedelta(hours=1),
-                booking_id=bid,
             )
 
     with psycopg.connect(_sync_url()) as conn:
         rows = fetch_export_rows(conn, period_start=_APR_START, period_end=_APR_END)
 
-    assert rows == []
+    # Net TDS is zero, so HAVING tds > 0 must drop this pujari from the worksheet.
+    assert _row_for(rows, pid) is None
 
 
 def test_deposit_round_footer_math():
