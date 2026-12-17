@@ -46,15 +46,12 @@ async def get_default_rm_id(db: AsyncSession) -> uuid.UUID | None:
 async def set_default_rm_id(
     db: AsyncSession, rm_id: uuid.UUID | None
 ) -> None:
-    if rm_id is None:
-        await db.execute(
-            text("DELETE FROM platform_settings WHERE key = :key"),
-            {"key": DEFAULT_RM_SETTING_KEY},
-        )
-        return
     import json
 
-    payload = json.dumps({"relationship_manager_id": str(rm_id)})
+    # UPSERT only — puja_app has no DELETE on platform_settings (apply_grants.sql).
+    payload = json.dumps(
+        {"relationship_manager_id": str(rm_id) if rm_id is not None else None}
+    )
     await db.execute(
         text(
             """
