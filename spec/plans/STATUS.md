@@ -205,6 +205,21 @@ Customer + partner apps share one Flutter codebase (build flavors). Repo:
 
 ---
 
+## Pre-live polish — items 1–3 (`PRE_LIVE_ITEMS_1_3_PLAN.md`)
+
+Sequential waves (brand → panchangam ribbon → profile). Checkboxes and evidence live in the plan file; update a row here when a wave signs off.
+
+| ID | Status | Notes |
+|---|---|---|
+| PL-W0 | IN_PROGRESS | Signing + `build_prod_aab.py` merged (`PujaPlatformFlutter` PR #18); customer **1.0.0+2** AAB release-signed; `main` = `dev` @ `3d19a01`; tag `mobile-1.0.0+2-customer`. **Open:** W0.12 prod OTP SMS (`P-SMS-DLT`), W0.14 panchangam on prod (`P-PANCHANGAM-DEPLOY`), partner internal AAB, W0.R Play recheck gates, W0.2 repo private / `main` promote (backend) |
+| PL-W1 | COMPLETED | Emblem + home header on Play internal; `--check-emblem` OK; merged PR #18 / `3d19a01` |
+| PL-W2 | IN_PROGRESS | Ribbon trim **code** merged (W2.D1: keep Rahu + Yama; W2.D2: hide “Ends…”, **at sunrise** labels). **Open:** W2.1 spec PR (`spec/**/*.md` only), prod data → ribbon shows ready state, W2.R device recheck vs calendar |
+| PL-W3A | IN_PROGRESS | `feature/customer-me-profile` — `me_profile.py`, `tests/test_me_account.py` (22 pass local); **not merged to `dev`**. Next: PR → staging smoke → `dev`→`main` prod deploy (W3A.P*) |
+| PL-W3B | IN_PROGRESS | Account UI + client merged Flutter PR #18; on Play **1.0.0+2**. **Blocked:** profile save until **PL-W3A** prod (W3B.14). **Open:** W3B.8 widget tests, W3B.R recheck after 3A live |
+| PL-W3C | PENDING | Account deletion — **production track** only (not internal testing) |
+
+---
+
 ## Status vocabulary (use exactly one per row)
 
 | Status | Meaning | When to use |
