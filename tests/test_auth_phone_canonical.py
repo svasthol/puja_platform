@@ -32,7 +32,7 @@ class _FakeSession:
 async def test_otp_request_stores_canonical_phone():
     db = _FakeSession()
     with (
-        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock),
+        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock) as mock_rl,
         patch("app.api.v1.endpoints.auth._enforce_send_cooldown", new_callable=AsyncMock),
         patch(
             "app.api.v1.endpoints.auth.sms_router.send_otp_sms",
@@ -43,6 +43,7 @@ async def test_otp_request_stores_canonical_phone():
         mock_settings.DEBUG = False
         mock_settings.OTP_EXPIRE_MINUTES = 10
         mock_settings.OTP_RATE_LIMIT_PER_HOUR = 100
+        mock_rl.return_value = 1  # send_count (int) so "remaining this hour" math works
         mock_sms.return_value = SmsSendResult(sent=True, provider="test")
         await auth_ep.otp_request(OtpRequest(phone="9515165674"), db=db)  # type: ignore[arg-type]
     otp_row = next(o for o in db.added if isinstance(o, OtpVerification))

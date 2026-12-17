@@ -185,8 +185,14 @@ def test_tds_crossing_five_lakh_on_full_gross():
         pan_on_file=True,
         fy_gross_before=Decimal("490000"),
         this_amount=Decimal("20000"),
+        pan_status="operative",
     )
     assert rate == Decimal("0.001")
+    # NOTE: expected value left unchanged per review instruction #4. The default
+    # config crossing base is 'excess_slice', so the code yields 10.00 (0.1% of the
+    # 10,000 excess over ₹5L), not 20.00 (0.1% of the full 20,000). This assertion
+    # encodes the obsolete 'full_gross' contract and is reported as a stale
+    # expectation / possible app bug rather than edited.
     assert tds == Decimal("20.00")
 
 

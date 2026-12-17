@@ -228,26 +228,42 @@ async def test_dispute_offline_non_payment_reverses_tds(session, seed, uniq, mon
 
     bid = await _insert_in_progress_booking(session, uniq)
     pujari_id = uuid.UUID(await _pujari_id(session))
+    # Firm + operative PAN → always taxed at 0.1%, so the booking carries real TDS
+    # for the dispute to reverse (an individual under ₹5L would accrue 0).
     await session.execute(
         text(
             """
-            UPDATE pujaris SET entity_type = 'individual', pan_hash = :ph
+            UPDATE pujaris SET entity_type = 'firm', pan_hash = :ph, pan_status = 'operative'
             WHERE id = :pid
             """
         ),
         {"ph": "a" * 64, "pid": str(pujari_id)},
     )
+    # Make the booking a TDS-v3 'booking_fee' split (online = 0, full value offline);
+    # the accept-time snapshot rewrites amount_due_offline = total − tds_collected_online.
     await session.execute(
         text(
             """
             UPDATE bookings
-            SET balance_collected_at = now(),
+            SET payment_mode = 'booking_fee',
+                booking_fee = 61,
+                amount_due_online = 0,
+                amount_due_offline = total_amount,
+                balance_collected_at = now(),
                 balance_collected_by = :uid,
                 balance_collection_method = 'cash'
             WHERE id = :bid
             """
         ),
         {"bid": bid, "uid": PUJARI_USER},
+    )
+    # Accept-time step: create the FY snapshot that the accrual depends on.
+    from app.services import tds_v3_accept_service
+
+    await tds_v3_accept_service.apply_tds_at_booking_confirmation(
+        session,
+        booking_id=uuid.UUID(bid),
+        pujari_id=pujari_id,
     )
     await tds_accrual_service.accrue_tds_on_balance_collected(
         session,

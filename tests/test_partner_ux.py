@@ -130,10 +130,13 @@ async def test_notify_offers_advance_uses_offer_advance_type(session, seed, uniq
     bid, _ = await _seed_live_offer(session, uniq, booking_class="advance")
     await _register_device(session, uniq)
 
-    with patch(
-        "app.workers.notifications.send_push_sync",
-        return_value=FcmResult(outcome=FcmOutcome.SENT, message_id="m1"),
-    ) as mock_push:
+    with (
+        patch("app.services.reconfirmation.is_quiet_hours", return_value=False),
+        patch(
+            "app.workers.notifications.send_push_sync",
+            return_value=FcmResult(outcome=FcmOutcome.SENT, message_id="m1"),
+        ) as mock_push,
+    ):
         result = _notify_offers_impl(bid)
 
     assert result["offer_type"] == "offer_advance"
