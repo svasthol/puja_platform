@@ -69,7 +69,7 @@ def _message(exc: BaseException) -> str:
     return str(exc).split("\n", 1)[0]
 
 
-def _json(status: int, detail: str, **extra) -> Response:
+def _json(status: int, detail: str | dict, **extra) -> Response:
     body: dict = {"detail": detail}
     body.update(extra)
     return Response(
@@ -108,6 +108,15 @@ def map_db_error(pg_exc: BaseException, path: str) -> Response:
             if "/admin/" in path:
                 return _json(409, "A refund is already in progress for this payment.")
             return _json(200, "refund_already_active")
+        if constraint == "users_email_key":
+            # Nested {code, message}: the shape the Flutter client can localise by code.
+            return _json(
+                409,
+                {
+                    "code": "EMAIL_IN_USE",
+                    "message": "This email is already used by another account.",
+                },
+            )
         return _json(409, "Duplicate record.")
 
     # ---- Exclusion violations (SQLSTATE 23P01) -----------------------------
