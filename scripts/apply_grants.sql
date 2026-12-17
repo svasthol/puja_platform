@@ -26,6 +26,9 @@ GRANT USAGE ON SCHEMA public TO puja_app;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO puja_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO puja_app;
 
+-- Admin tunables: clear-default RM path historically used DELETE on this row.
+GRANT DELETE ON platform_settings TO puja_app;
+
 -- ---- Append-only tables: audit trails must not be rewritable by the app ----
 REVOKE UPDATE, DELETE ON admin_audit_log        FROM puja_app;
 REVOKE UPDATE, DELETE ON booking_status_history FROM puja_app;
