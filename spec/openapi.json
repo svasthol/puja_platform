@@ -429,6 +429,51 @@
             "HTTPBearer": []
           }
         ]
+      },
+      "put": {
+        "tags": [
+          "profile"
+        ],
+        "summary": "Put Me",
+        "description": "Update name/email. Phone is the login identity and is not writable here.",
+        "operationId": "put_me_v1_me_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/addresses": {
@@ -7019,6 +7064,47 @@
   },
   "components": {
     "schemas": {
+      "AccountBlock": {
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "phone": {
+            "type": "string",
+            "title": "Phone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name_locked": {
+            "type": "boolean",
+            "title": "Name Locked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "title": "AccountBlock",
+        "description": "Login identity (`users` row) — same shape in both apps."
+      },
       "AddressCreate": {
         "properties": {
           "line1": {
@@ -11601,6 +11687,16 @@
             "format": "uuid",
             "title": "User Id"
           },
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountBlock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "partner": {
             "anyOf": [
               {
@@ -11618,6 +11714,39 @@
           "user_id"
         ],
         "title": "MeResponse"
+      },
+      "MeUpdateRequest": {
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "format": "email"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MeUpdateRequest",
+        "description": "Only full_name + email. Unknown keys (e.g. phone) are a 422, never ignored.\n\nOmitted field = unchanged. `email: null` clears it. `full_name: null` is a 422."
       },
       "MediaListResponse": {
         "properties": {
