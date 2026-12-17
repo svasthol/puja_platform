@@ -36,6 +36,7 @@ def test_tds_accrual_at_balance_collection_crossing_five_lakh():
         pujari_id=PUJARI_ID,
         entity_type="individual",
         pan_on_file=True,
+        pan_status="operative",
         gross_amount=crossing_gross,
     )
     assert result["accrual_enabled"] is True
@@ -61,8 +62,8 @@ def test_tds_accrual_no_pan_zero_under_five_lakh():
         gross_amount=PUJA_GROSS,
     )
     entry = result["ledger_entry"]
-    assert entry["tds_rate"] == "0"
-    assert entry["tds_amount"] == "0.00"
+    assert Decimal(entry["tds_rate"]) == Decimal("0")
+    assert Decimal(entry["tds_amount"]) == Decimal("0")
 
 
 def test_tds_accrual_firm_always_point_one_percent():
@@ -73,9 +74,35 @@ def test_tds_accrual_firm_always_point_one_percent():
         pan_on_file=True,
         fy_gross_before=Decimal("0"),
         this_amount=PUJA_GROSS,
+        pan_status="operative",
     )
     assert rate == Decimal("0.001")
     assert tds == Decimal("2.10")
+
+
+def test_tds_accrual_no_pan_five_percent_above_five_lakh():
+    """Fail-safe (R10) — individual without PAN pays 5% once FY crosses ₹5L."""
+    rate, tds = tds_on_facilitation(
+        entity_type="individual",
+        pan_on_file=False,
+        fy_gross_before=Decimal("600000"),
+        this_amount=PUJA_GROSS,
+    )
+    assert rate == Decimal("0.05")
+    assert tds == Decimal("105.00")
+
+
+def test_tds_accrual_unverified_pan_five_percent_above_five_lakh():
+    """Fail-safe (R10) — PAN on file but not operative is treated as no-PAN (5%) above ₹5L."""
+    rate, tds = tds_on_facilitation(
+        entity_type="individual",
+        pan_on_file=True,
+        fy_gross_before=Decimal("600000"),
+        this_amount=PUJA_GROSS,
+        pan_status="inoperative",
+    )
+    assert rate == Decimal("0.05")
+    assert tds == Decimal("105.00")
 
 
 def test_tds_accrual_idempotent_per_booking():
@@ -248,6 +275,7 @@ def test_e2e_ui_tds_preview_aligns_with_model():
         pan_on_file=True,
         fy_gross_before=Decimal("490000"),
         transaction_amount=Decimal("20000"),
+        pan_status="operative",
     )
     assert preview["ok"] is True
     assert preview["tds_amount_inr"] == "10.00"

@@ -125,6 +125,18 @@ async def _insert_pending_refund(session, pay_id: str, booking_id: str, rid: str
     )
 
 
+async def _clear_due_refunds(session) -> None:
+    """Defer any refunds left 'due' by earlier tests so the worker (LIMIT 1, oldest
+    first) processes only this test's row rather than a leftover one."""
+    await session.execute(
+        text(
+            "UPDATE refunds SET next_attempt_at = now() + interval '365 days' "
+            "WHERE status IN ('pending', 'processing') AND next_attempt_at <= now()"
+        )
+    )
+    await session.commit()
+
+
 def test_create_refund_sync_sends_x_refund_idempotency_header(monkeypatch):
     captured: dict = {}
 
@@ -217,6 +229,7 @@ def test_create_refund_sync_409_is_retryable(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_worker_permanent_failed_on_first_pass(session, seed, uniq, monkeypatch):
+    await _clear_due_refunds(session)
     bid = await _insert_confirmed_booking(session, uniq)
     pay_id = await _insert_payment(session, bid, uniq, gateway_txn_id=f"pay_{uniq.id()}")
     rid = uniq.id()
@@ -241,6 +254,7 @@ async def test_worker_permanent_failed_on_first_pass(session, seed, uniq, monkey
 
 @pytest.mark.asyncio
 async def test_worker_missing_gateway_txn_id_permanent(session, seed, uniq, monkeypatch):
+    await _clear_due_refunds(session)
     bid = await _insert_confirmed_booking(session, uniq)
     pay_id = await _insert_payment(session, bid, uniq, gateway_txn_id=None)
     rid = uniq.id()
@@ -268,6 +282,7 @@ async def test_worker_missing_gateway_txn_id_permanent(session, seed, uniq, monk
 
 @pytest.mark.asyncio
 async def test_worker_retryable_503_stays_pending(session, seed, uniq, monkeypatch):
+    await _clear_due_refunds(session)
     bid = await _insert_confirmed_booking(session, uniq)
     pay_id = await _insert_payment(session, bid, uniq, gateway_txn_id=f"pay_{uniq.id()}")
     rid = uniq.id()
@@ -292,6 +307,7 @@ async def test_worker_retryable_503_stays_pending(session, seed, uniq, monkeypat
 
 @pytest.mark.asyncio
 async def test_worker_retryable_409_stays_pending(session, seed, uniq, monkeypatch):
+    await _clear_due_refunds(session)
     bid = await _insert_confirmed_booking(session, uniq)
     pay_id = await _insert_payment(session, bid, uniq, gateway_txn_id=f"pay_{uniq.id()}")
     rid = uniq.id()

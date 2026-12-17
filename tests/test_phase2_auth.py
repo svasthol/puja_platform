@@ -22,7 +22,7 @@ class _FakeSession:
 async def test_otp_request_logs_dev_otp_when_sms_not_sent():
     db = _FakeSession()
     with (
-        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock),
+        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock) as mock_rl,
         patch("app.api.v1.endpoints.auth._enforce_send_cooldown", new_callable=AsyncMock),
         patch(
             "app.api.v1.endpoints.auth.sms_router.send_otp_sms",
@@ -32,6 +32,8 @@ async def test_otp_request_logs_dev_otp_when_sms_not_sent():
     ):
         mock_settings.DEBUG = True
         mock_settings.OTP_EXPIRE_MINUTES = 10
+        mock_settings.OTP_RATE_LIMIT_PER_HOUR = 5
+        mock_rl.return_value = 1  # send_count (int) so "remaining this hour" math works
         mock_sms.return_value = SmsSendResult(sent=False, error="all_failed")
         resp = await otp_request(OtpRequest(phone="+919999999999"), db=db)  # type: ignore[arg-type]
     assert resp["status"] == "otp_sent"
@@ -42,7 +44,7 @@ async def test_otp_request_logs_dev_otp_when_sms_not_sent():
 async def test_otp_request_reports_sms_sent_with_provider():
     db = _FakeSession()
     with (
-        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock),
+        patch("app.api.v1.endpoints.auth._rate_limit", new_callable=AsyncMock) as mock_rl,
         patch("app.api.v1.endpoints.auth._enforce_send_cooldown", new_callable=AsyncMock),
         patch(
             "app.api.v1.endpoints.auth.sms_router.send_otp_sms",
@@ -52,6 +54,8 @@ async def test_otp_request_reports_sms_sent_with_provider():
     ):
         mock_settings.DEBUG = False
         mock_settings.OTP_EXPIRE_MINUTES = 10
+        mock_settings.OTP_RATE_LIMIT_PER_HOUR = 5
+        mock_rl.return_value = 1  # send_count (int) so "remaining this hour" math works
         mock_sms.return_value = SmsSendResult(sent=True, provider="fast2sms")
         resp = await otp_request(OtpRequest(phone="+919876543210"), db=db)  # type: ignore[arg-type]
     assert resp["sms_sent"] is True

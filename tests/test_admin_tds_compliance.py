@@ -64,7 +64,7 @@ async def test_fy_reconcile_endpoint(session, seed):
 
 
 @pytest.mark.asyncio
-async def test_correct_offline_collection_clear(session, seed, monkeypatch):
+async def test_correct_offline_collection_clear(session, seed, monkeypatch, uniq):
     from app.core.config import get_settings
 
     monkeypatch.setattr(get_settings(), "TDS_ACCRUAL_ENABLED", True)
@@ -86,7 +86,7 @@ async def test_correct_offline_collection_clear(session, seed, monkeypatch):
             SELECT
                 :bid, :uid, :pid, :pid, :puja, :addr, st.id,
                 (SELECT id FROM cancellation_policies WHERE name='standard'),
-                current_date + 600, CAST('10:00' AS time), 90, 2100, 0, 2100, 61,
+                CAST(:sdate AS date), CAST('10:00' AS time), 90, 2100, 0, 2100, 61,
                 'booking_fee', now(), 'broadcast', now(),
                 :puid, 'cash', 2100, now(), now()
             FROM status_types st
@@ -100,6 +100,7 @@ async def test_correct_offline_collection_clear(session, seed, monkeypatch):
             "puja": str(PUJA),
             "addr": str(ADDRESS),
             "puid": str(PUJARI_USER),
+            "sdate": uniq.date,
         },
     )
     await session.execute(
@@ -114,7 +115,15 @@ async def test_correct_offline_collection_clear(session, seed, monkeypatch):
     )
     await session.commit()
 
+    from app.services import tds_v3_accept_service
+
     async with session.begin():
+        # Accept-time step: create the FY snapshot that the accrual depends on.
+        await tds_v3_accept_service.apply_tds_at_booking_confirmation(
+            session,
+            booking_id=bid,
+            pujari_id=PUJARI_ID,
+        )
         await tds_accrual_service.accrue_tds_on_balance_collected(
             session,
             booking_id=bid,

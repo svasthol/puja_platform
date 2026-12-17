@@ -82,6 +82,7 @@ def accrue_tds_on_balance_collected(
     fy_start: str = "2026-04-01",
     tds_accrual_enabled: bool = True,
     config: TdsFacilitationConfig | None = None,
+    pan_status: str | None = None,
 ) -> dict[str, Any]:
     """Simulate POST confirm-balance-collected TDS accrual (Sprint 2)."""
     gross = gross_amount.quantize(Decimal("0.01"))
@@ -111,6 +112,7 @@ def accrue_tds_on_balance_collected(
         this_amount=gross,
         deduction_latched=state.deduction_latched,
         config=config,
+        pan_status=pan_status,
     )
     entry = {
         "entry_type": "accrual",
@@ -191,6 +193,7 @@ def tds_calculator_preview(
     fy_gross_before: Decimal,
     transaction_amount: Decimal,
     config: TdsFacilitationConfig | None = None,
+    pan_status: str | None = None,
 ) -> dict[str, Any]:
     """UI/API helper — TDS rate preview without mutating ledger."""
     cfg = config or default_tds_facilitation_config()
@@ -201,6 +204,7 @@ def tds_calculator_preview(
             fy_gross_before=fy_gross_before,
             this_amount=transaction_amount,
             config=cfg,
+            pan_status=pan_status,
         )
         return {
             "ok": True,
