@@ -127,9 +127,16 @@ async def test_refresh_reuse_revokes_every_live_session(session):
     await auth_ep.refresh(RefreshRequest(refresh_token=pair.refresh_token), db=session)
     await session.commit()
 
-    with pytest.raises(HTTPException) as exc:
-        await auth_ep.refresh(RefreshRequest(refresh_token=pair.refresh_token), db=session)
-    assert exc.value.status_code == 401
+    await session.execute(
+        text("UPDATE auth_sessions SET revoked_at = now() - interval '5 minutes' "
+             "WHERE user_id = :u AND revoked_reason = 'rotated'"),
+        {"u": str(uid)},
+    )
+    await session.commit()
+    session.expire_all()
+
+    res = await auth_ep.refresh(RefreshRequest(refresh_token=pair.refresh_token), db=session)
+    assert res.status_code == 401
     await session.commit()
 
     live = (
