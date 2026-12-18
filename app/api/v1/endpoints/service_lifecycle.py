@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.dependencies import Principal, require_pujari
 from app.core.exceptions import StaleBookingState
+from app.db import post_commit
 from app.db.engine import get_db_txn
 from app.schemas.booking import (
     BalanceCollected,
@@ -70,10 +71,9 @@ async def pujari_cancel(
         db, user_id=p.user_id, booking_id=booking_id
     )
     if result.get("enqueue_rebroadcast"):
-        from app.workers.celery_app import celery_app
-
-        celery_app.send_task(
-            "app.workers.dispatch.rebroadcast_booking",
+        post_commit.enqueue_celery_task(
+            db,
+            task_name="app.workers.dispatch.rebroadcast_booking",
             args=[result["enqueue_rebroadcast"], True],
         )
     return PujariCancelResponse(
@@ -204,9 +204,10 @@ async def confirm_balance(
         and tds_result.get("skipped")
         and tds_result.get("message") == "TDS accrual queued."
     ):
-        from app.workers.celery_app import celery_app
-
-        celery_app.send_task("app.workers.tds_accrual.process_tds_accrual_intents")
+        post_commit.enqueue_celery_task(
+            db,
+            task_name="app.workers.tds_accrual.process_tds_accrual_intents",
+        )
     if gate_status is not None and gate_status.level in ("warn", "block"):
         tds_result = {**tds_result, **fy_pan_gate_collection_warning(gate_status)}
     return BalanceCollectedResponse(

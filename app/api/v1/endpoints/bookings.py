@@ -17,6 +17,7 @@ from app.core.exceptions import (
     DuplicateBookingSubmit,
     StaleBookingState,
 )
+from app.db import post_commit
 from app.db.engine import AsyncSessionLocal, get_db, get_db_txn
 from app.models.booking import SlotHold
 from app.models.catalog import Puja, PujaAddon
@@ -478,9 +479,9 @@ async def _dispatch_choice_enabled(
     if result.rowcount == 0:
         raise StaleBookingState()
 
-    from app.workers.celery_app import celery_app
-
-    celery_app.send_task(
-        "app.workers.dispatch.broadcast_booking", args=[str(booking_id)]
+    post_commit.enqueue_celery_task(
+        db,
+        task_name="app.workers.dispatch.broadcast_booking",
+        args=[str(booking_id)],
     )
     return {"status": "broadcasting", "booking_id": str(booking_id)}
