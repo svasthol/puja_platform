@@ -1,0 +1,120 @@
+"""Celery worker + queue health for GET /health/workers (not load-balancer)."""
+from __future__ import annotations
+
+from typing import Any
+
+import redis as redis_lib
+from anyio import to_thread
+
+from app.core.config import get_settings
+from app.workers.celery_app import celery_app
+from app.workers.sweep_heartbeat import SWEEP_STALE_SECONDS
+
+MONITORED_QUEUES = ("sweep", "dispatch", "refund", "reconcile", "notifications")
+QUEUE_BACKLOG_WARN = 50
+
+_WORKER_ROLES: dict[str, frozenset[str]] = {
+    "critical": frozenset({"sweep", "dispatch"}),
+    "money": frozenset({"refund", "reconcile"}),
+    "notify": frozenset({"notifications"}),
+}
+
+
+def _broker_redis() -> redis_lib.Redis:
+    settings = get_settings()
+    return redis_lib.from_url(
+        settings.redis_celery_url,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=3,
+    )
+
+
+def read_queue_backlog() -> dict[str, int]:
+    """Broker list length per named queue (best-effort)."""
+    client = _broker_redis()
+    try:
+        return {name: int(client.llen(name)) for name in MONITORED_QUEUES}
+    finally:
+        client.close()
+
+
+def _worker_roles_from_active_queues(active_queues: dict | None) -> dict[str, bool]:
+    roles = {role: False for role in _WORKER_ROLES}
+    if not active_queues:
+        return roles
+    for queues in active_queues.values():
+        names = {q.get("name") for q in queues if q.get("name")}
+        for role, required in _WORKER_ROLES.items():
+            if names & required:
+                roles[role] = True
+    return roles
+
+
+def _inspect_active_queues() -> dict | None:
+    try:
+        insp = celery_app.control.inspect(timeout=2.0)
+        return insp.active_queues() if insp else None
+    except Exception:
+        return None
+
+
+def _read_sweep_age_seconds() -> float | None:
+    try:
+        from app.workers.sweep import get_connection
+        from app.workers.sweep_heartbeat import sweep_age_seconds as read_sweep_age_seconds
+
+        sync_conn = get_connection()
+        try:
+            return read_sweep_age_seconds(sync_conn)
+        finally:
+            sync_conn.close()
+    except Exception:
+        return None
+
+
+async def build_workers_health(
+    *,
+    sweep_age_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Compose monitoring payload; caller sets HTTP status from `degraded`."""
+    if sweep_age_seconds is None:
+        sweep_age_seconds = await to_thread.run_sync(_read_sweep_age_seconds)
+    sweep_stale = (
+        sweep_age_seconds is None or sweep_age_seconds > SWEEP_STALE_SECONDS
+    )
+    active_queues = await to_thread.run_sync(_inspect_active_queues)
+    role_alive = _worker_roles_from_active_queues(active_queues)
+    backlog = await to_thread.run_sync(read_queue_backlog)
+
+    workers = {
+        "beat": {
+            "alive": not sweep_stale,
+            "inferred_from": "sweep_heartbeat",
+        },
+        "critical": {"alive": role_alive["critical"], "queues": sorted(_WORKER_ROLES["critical"])},
+        "money": {"alive": role_alive["money"], "queues": sorted(_WORKER_ROLES["money"])},
+        "notify": {"alive": role_alive["notify"], "queues": sorted(_WORKER_ROLES["notify"])},
+    }
+
+    degraded_reasons: list[str] = []
+    if sweep_stale:
+        degraded_reasons.append("sweep_stale")
+    for role in ("critical", "money", "notify"):
+        if not workers[role]["alive"]:
+            degraded_reasons.append(f"worker_{role}_down")
+
+    degraded = bool(degraded_reasons)
+    status = "degraded" if degraded else "ok"
+
+    return {
+        "status": status,
+        "degraded": degraded,
+        "degraded_reasons": degraded_reasons,
+        "sweep_age_seconds": sweep_age_seconds,
+        "sweep_stale": sweep_stale,
+        "queue_backlog": backlog,
+        "queue_backlog_warn_threshold": QUEUE_BACKLOG_WARN,
+        "workers": workers,
+        "env": get_settings().APP_ENV,
+    }
