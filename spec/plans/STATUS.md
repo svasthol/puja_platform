@@ -197,7 +197,7 @@ Customer + partner apps share one Flutter codebase (build flavors). Repo:
 | P-FLUTTER-PAN-FY-GATE-UX | COMPLETED | Gate level UI + ⚠ on bookings tab when `fy_pan_gate_level` is warn or block |
 | P-FLUTTER-BILLING-BREAKDOWN | COMPLETED | Partner booking detail payment lines aligned with customer breakdown (2026-09-14) |
 | P-FLUTTER-TDS-ALIGNMENT | COMPLETED | OpenAPI TDS paths in `generate_api.py`; `partner_tax_summary_provider` + gate refresh after FY block; co-release with Phase 0b API |
-| P-FLUTTER-EARNINGS-UI | HOLD | Header earnings strip — blocked on Phase 3 `B-EARNINGS` / `P-SPLITS` |
+| P-FLUTTER-EARNINGS-UI | IN_PROGRESS | Header strip via `GET /v1/me/dashboard-summary` (migration 042); paginated `B-EARNINGS` still P-SPLITS |
 
 **Phase 2 FCM:** `P-FCM-E2E` **IN_PROGRESS** (partner sound device QA — `test/PARTNER_FCM_SOUND.md`). **`P-FCM-CUSTOMER-CANCEL` COMPLETED** (2026-08-12). Customer FCM **PENDING** (`C-FLUTTER-FCM`).
 
