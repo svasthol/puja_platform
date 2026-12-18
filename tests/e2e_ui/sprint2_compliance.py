@@ -48,6 +48,7 @@ def tds_preview(
     fy_gross_before: Decimal,
     transaction_amount: Decimal,
     config=None,
+    pan_status: str | None = None,
 ) -> dict[str, Any]:
     cfg = config or current_tds_config()
     return tds_calculator_preview(
@@ -56,6 +57,7 @@ def tds_preview(
         fy_gross_before=fy_gross_before,
         transaction_amount=transaction_amount,
         config=cfg,
+        pan_status=pan_status,
     )
 
 

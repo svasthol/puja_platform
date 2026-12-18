@@ -239,7 +239,7 @@ async def complete(booking_id: uuid.UUID, p: Principal = Depends(require_pujari)
     in_progress_id = await status_id(db, "booking", "in_progress")
     result = await db.execute(
         text(
-            "UPDATE bookings SET status_id=:new, updated_at=now() "
+            "UPDATE bookings SET status_id=:new, completed_at=now(), updated_at=now() "
             "WHERE id=:b AND status_id=:expected"
         ),
         {"new": completed, "b": str(booking_id), "expected": in_progress_id},

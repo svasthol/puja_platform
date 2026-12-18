@@ -18,7 +18,7 @@ from sql_migrate_manifest import build_sql_migrate_steps, verify
 
 def test_manifest_includes_latest_singles():
     steps = build_sql_migrate_steps()
-    for n in (37, 38, 39):
+    for n in (37, 38, 39, 40, 41, 42):
         assert f"apply_migration_{n:03d}.py" in steps
 
 

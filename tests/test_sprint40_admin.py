@@ -56,7 +56,9 @@ class _FakeRequest:
 
 
 def _uniq_phone() -> str:
-    return "+91966" + uuid.uuid4().hex[:7]
+    # Must be a valid canonical India mobile: +91 then 10 digits starting 6-9.
+    # (uuid hex contains a-f, which fails canonical phone validation.)
+    return f"+9196{uuid.uuid4().int % 10**8:08d}"
 
 
 async def _mk_user(session, phone: str) -> uuid.UUID:

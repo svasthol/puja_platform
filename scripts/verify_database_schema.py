@@ -45,6 +45,7 @@ MIGRATION_TRIGGERS = frozenset(
         "bu_bookings_cancel_guard",
         "trg_addresses_geom_sync",
         "trg_refunds_cap_total",
+        "bu_bookings_set_completed_at",
     }
 )
 REQUIRED_TRIGGERS = BASE_TRIGGERS | MIGRATION_TRIGGERS
