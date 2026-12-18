@@ -1,0 +1,38 @@
+"""celery_health.build_workers_health — 10s cache + single inspect under load."""
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import MagicMock
+
+import pytest
+
+from app.services import celery_health
+
+
+@pytest.mark.asyncio
+async def test_build_workers_health_caches_and_single_inspect(monkeypatch):
+    celery_health.clear_workers_health_cache()
+    inspect_calls = 0
+
+    def _fake_inspect():
+        nonlocal inspect_calls
+        inspect_calls += 1
+        return {"w1@host": [{"name": "sweep"}, {"name": "dispatch"}, {"name": "refund"}, {"name": "reconcile"}, {"name": "notifications"}]}
+
+    monkeypatch.setattr(celery_health, "_inspect_active_queues", _fake_inspect)
+    monkeypatch.setattr(celery_health, "_read_sweep_age_seconds", lambda: 5.0)
+    monkeypatch.setattr(celery_health, "read_queue_backlog", lambda: {q: 0 for q in celery_health.MONITORED_QUEUES})
+
+    mock_app = MagicMock()
+    monkeypatch.setattr("app.workers.celery_app.celery_app", mock_app)
+
+    a, b = await asyncio.gather(
+        celery_health.build_workers_health(),
+        celery_health.build_workers_health(),
+    )
+    celery_health.clear_workers_health_cache()
+
+    assert inspect_calls == 1
+    assert a["status"] == "ok"
+    assert b["status"] == "ok"
+    assert a["sweep_age_seconds"] == 5.0

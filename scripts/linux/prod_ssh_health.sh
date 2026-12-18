@@ -6,21 +6,37 @@ TARGET="${1:?opc@app-1-private-ip}"
 PATH_SUFFIX="${2:-/health/live}"
 SSH_OPTS="${PROD_SSH_OPTS:--o BatchMode=yes -o StrictHostKeyChecking=accept-new}"
 
-if [[ "$PATH_SUFFIX" == "/health" ]]; then
-  # Readiness includes sweep heartbeat (~30s tick); allow time after Celery restart.
-  remote_cmd=$(cat <<'EOS'
+if [[ "$PATH_SUFFIX" == "/health" || "$PATH_SUFFIX" == "/health/workers" ]]; then
+  # Readiness: /health = db+redis; /health/workers = Celery + sweep (token from api.env).
+  remote_cmd=$(cat <<EOS
 set -euo pipefail
-url="http://127.0.0.1:8000/health"
-for i in $(seq 1 15); do
-  code=$(curl -s -o /tmp/mg-health.json -w '%{http_code}' "$url" || true)
-  if [[ "$code" == "200" ]]; then
-  cat /tmp/mg-health.json
-  exit 0
+PATH_SUFFIX="${PATH_SUFFIX}"
+API_ENV=/etc/mana-guruji/api.env
+url="http://127.0.0.1:8000\${PATH_SUFFIX}"
+extra_args=()
+if [[ "\$PATH_SUFFIX" == "/health/workers" ]]; then
+  if [[ ! -f "\$API_ENV" ]]; then
+    echo "missing \$API_ENV for HEALTH_WORKERS_TOKEN" >&2
+    exit 1
+  fi
+  token=\$(grep -E '^HEALTH_WORKERS_TOKEN=' "\$API_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+  if [[ -z "\${token}" ]]; then
+    echo "HEALTH_WORKERS_TOKEN unset in \$API_ENV" >&2
+    exit 1
+  fi
+  extra_args=(-H "X-Health-Token: \${token}")
+fi
+out=/tmp/mg-health.json
+for i in \$(seq 1 15); do
+  code=\$(curl -s -o "\$out" -w '%{http_code}' "\${extra_args[@]}" "\$url" || true)
+  if [[ "\$code" == "200" ]]; then
+    cat "\$out"
+    exit 0
   fi
   sleep 5
 done
-echo "health readiness failed after retries (last http ${code}):" >&2
-cat /tmp/mg-health.json >&2 || true
+echo "health readiness failed after retries (last http \${code}):" >&2
+cat "\$out" >&2 || true
 exit 1
 EOS
 )

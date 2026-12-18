@@ -224,7 +224,7 @@ jobs:
           set -euo pipefail
           cd "${REPO_ROOT}"
           bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_celery_health.sh "$PROD_APP1_SSH" 1'
-      - name: Health API readiness (app-1 /health — sweep heartbeat)
+      - name: Health API readiness (app-1 /health — db + redis)
         env:
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           PROD_FLEET_ORCHESTRATOR: "1"
@@ -232,6 +232,14 @@ jobs:
           set -euo pipefail
           cd "${REPO_ROOT}"
           bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH" /health'
+      - name: Health Celery readiness (app-1 /health/workers — sweep + worker roles)
+        env:
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH" /health/workers'
 
   admin-ui:
     name: "6 · Admin UI (Next.js :3000)"
