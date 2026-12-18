@@ -1847,6 +1847,33 @@
         ]
       }
     },
+    "/v1/me/dashboard-summary": {
+      "get": {
+        "tags": [
+          "pujari-self"
+        ],
+        "summary": "Dashboard Summary",
+        "description": "Partner header: today/week realized INR at completion and display rating.",
+        "operationId": "dashboard_summary_v1_me_dashboard_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDashboardSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/me/tax-profile": {
       "get": {
         "tags": [
@@ -14519,6 +14546,77 @@
           "requires_pan_before_continue"
         ],
         "title": "PujariTaxSummary"
+      },
+      "PartnerDashboardSummary": {
+        "properties": {
+          "today_inr": {
+            "type": "string",
+            "title": "Today Inr"
+          },
+          "week_inr": {
+            "type": "string",
+            "title": "Week Inr"
+          },
+          "today_jobs": {
+            "type": "integer",
+            "title": "Today Jobs"
+          },
+          "week_jobs": {
+            "type": "integer",
+            "title": "Week Jobs"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "INR"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "settlement_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today_inr",
+          "week_inr",
+          "today_jobs",
+          "week_jobs",
+          "rating_count",
+          "timezone",
+          "as_of"
+        ],
+        "title": "PartnerDashboardSummary"
       },
       "QuotePaymentOption": {
         "properties": {

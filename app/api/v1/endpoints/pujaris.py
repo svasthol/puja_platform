@@ -18,7 +18,9 @@ from app.core.redis_keys import presence_redis_key
 from app.core.redis_client import redis_delete, redis_get, redis_set
 from app.db import post_commit
 from app.db.engine import get_db, get_db_txn
+from app.schemas.partner_dashboard import PartnerDashboardSummary
 from app.schemas.tax import PujariTaxSummary
+from app.services.partner_dashboard_summary import partner_dashboard_summary
 from app.schemas.tax_profile import (
     PujariTaxProfileResponse,
     PujariTaxProfileUpdateRequest,
@@ -62,6 +64,17 @@ async def tax_summary(
     pid = await _pujari_id(db, p.user_id)
     data = await tds_accrual_service.pujari_fy_tax_summary(db, pujari_id=pid)
     return PujariTaxSummary(**data)
+
+
+@router.get("/dashboard-summary", response_model=PartnerDashboardSummary)
+async def dashboard_summary(
+    p: Principal = Depends(require_pujari),
+    db: AsyncSession = Depends(get_db),
+):
+    """Header strip: today/week realized INR at completion + display rating."""
+    pid = await _pujari_id(db, p.user_id)
+    data = await partner_dashboard_summary(db, pujari_id=pid)
+    return PartnerDashboardSummary(**data)
 
 
 @router.get("/tax-profile", response_model=PujariTaxProfileResponse)

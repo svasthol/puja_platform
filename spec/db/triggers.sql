@@ -251,3 +251,31 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER bi_bookings_duration_snapshot
     BEFORE INSERT ON bookings
     FOR EACH ROW EXECUTE FUNCTION trg_snapshot_booking_duration();
+
+-- =============================================================================
+-- bookings.completed_at — set when status flips to completed (migration 042)
+-- =============================================================================
+CREATE OR REPLACE FUNCTION trg_bookings_set_completed_at() RETURNS TRIGGER AS $$
+DECLARE
+    v_completed_id SMALLINT;
+BEGIN
+    IF NEW.status_id IS NOT DISTINCT FROM OLD.status_id THEN
+        RETURN NEW;
+    END IF;
+    SELECT id INTO v_completed_id FROM status_types
+    WHERE domain = 'booking' AND code = 'completed'
+    LIMIT 1;
+    IF v_completed_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    IF NEW.status_id = v_completed_id AND NEW.completed_at IS NULL THEN
+        NEW.completed_at := now();
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS bu_bookings_set_completed_at ON bookings;
+CREATE TRIGGER bu_bookings_set_completed_at
+    BEFORE UPDATE ON bookings
+    FOR EACH ROW EXECUTE FUNCTION trg_bookings_set_completed_at();
