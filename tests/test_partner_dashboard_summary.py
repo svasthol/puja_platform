@@ -11,7 +11,10 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.core.dependencies import Principal, require_context
-from app.services.partner_dashboard_summary import partner_dashboard_summary
+from app.services.partner_dashboard_summary import (
+    partner_dashboard_aggregate_sql,
+    partner_dashboard_summary,
+)
 
 MIGRATION_042 = Path(__file__).resolve().parents[1] / "spec/db/migration_042.sql"
 
@@ -200,34 +203,72 @@ async def test_two_pujaris_isolated_totals(session, seed, uniq):
 
 @pytest.mark.asyncio
 async def test_today_boundary_ist(session, seed, uniq):
-    before = await partner_dashboard_summary(session, pujari_id=PUJARI_ID_2)
+    pid = await _ephemeral_pujari(session, uniq)
+    before = await partner_dashboard_summary(session, pujari_id=pid)
     await _insert_completed_booking(
         session,
         uniq,
-        PUJARI_ID_2,
+        pid,
         completed_at_sql="(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') "
         "AT TIME ZONE 'Asia/Kolkata') - interval '1 minute'",
     )
     await session.commit()
-    data = await partner_dashboard_summary(session, pujari_id=PUJARI_ID_2)
+    data = await partner_dashboard_summary(session, pujari_id=pid)
     assert data["today_jobs"] == before["today_jobs"]
     assert Decimal(data["today_inr"]) == Decimal(before["today_inr"])
+
+    u_after = uniq
+    await _insert_completed_booking(
+        session,
+        u_after,
+        pid,
+        balance_collected="100.00",
+        amount_due_offline="100.00",
+        total_amount="100.00",
+        completed_at_sql="(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') "
+        "AT TIME ZONE 'Asia/Kolkata') + interval '1 second'",
+        slot_date=u_after.date2,
+    )
+    await session.commit()
+    after = await partner_dashboard_summary(session, pujari_id=pid)
+    assert after["today_jobs"] == before["today_jobs"] + 1
+    assert Decimal(after["today_inr"]) - Decimal(before["today_inr"]) == Decimal(
+        "100.00"
+    )
 
 
 @pytest.mark.asyncio
 async def test_week_boundary_monday(session, seed, uniq):
-    before = await partner_dashboard_summary(session, pujari_id=PUJARI_ID_2)
+    pid = await _ephemeral_pujari(session, uniq)
+    before = await partner_dashboard_summary(session, pujari_id=pid)
     await _insert_completed_booking(
         session,
         uniq,
-        PUJARI_ID_2,
+        pid,
         completed_at_sql="(date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata') "
         "AT TIME ZONE 'Asia/Kolkata') - interval '1 minute'",
     )
     await session.commit()
-    data = await partner_dashboard_summary(session, pujari_id=PUJARI_ID_2)
+    data = await partner_dashboard_summary(session, pujari_id=pid)
     assert data["week_jobs"] == before["week_jobs"]
     assert Decimal(data["week_inr"]) == Decimal(before["week_inr"])
+
+    u_after = uniq
+    await _insert_completed_booking(
+        session,
+        u_after,
+        pid,
+        balance_collected="50.00",
+        amount_due_offline="50.00",
+        total_amount="50.00",
+        completed_at_sql="(date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata') "
+        "AT TIME ZONE 'Asia/Kolkata') + interval '1 second'",
+        slot_date=u_after.date2,
+    )
+    await session.commit()
+    after = await partner_dashboard_summary(session, pujari_id=pid)
+    assert after["week_jobs"] == before["week_jobs"] + 1
+    assert Decimal(after["week_inr"]) - Decimal(before["week_inr"]) == Decimal("50.00")
 
 
 @pytest.mark.asyncio
@@ -435,21 +476,13 @@ async def test_explain_uses_pujari_completed_index(session, seed, uniq):
     await session.commit()
 
     await session.execute(text("ANALYZE bookings"))
-    async with session.begin():
-        await session.execute(text("SET LOCAL enable_seqscan = off"))
-        plan = (
-            await session.execute(
-                text(
-                    """
-                    EXPLAIN
-                    SELECT id FROM bookings
-                    WHERE pujari_id = :pid
-                      AND completed_at IS NOT NULL
-                      AND completed_at >= now() - interval '7 days'
-                    """
-                ),
-                {"pid": str(PUJARI_ID_1)},
-            )
-        ).all()
+    await session.commit()
+    await session.execute(text("SET LOCAL enable_seqscan = off"))
+    plan = (
+        await session.execute(
+            text("EXPLAIN " + partner_dashboard_aggregate_sql()),
+            {"pid": str(PUJARI_ID_1), "tz": "Asia/Kolkata"},
+        )
+    ).all()
     plan_text = "\n".join(row[0] for row in plan)
     assert "ix_bookings_pujari_completed_at" in plan_text

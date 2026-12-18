@@ -20,17 +20,9 @@ _EARNED_EXPR = """
 """
 
 
-async def partner_dashboard_summary(
-    db: AsyncSession, *, pujari_id: uuid.UUID
-) -> dict:
-    settings = get_settings()
-    tz = settings.PLATFORM_TIMEZONE
-    now_utc = dt.datetime.now(dt.UTC)
-
-    agg = (
-        await db.execute(
-            text(
-                f"""
+def partner_dashboard_aggregate_sql() -> str:
+    """SQL for today/week aggregates (EXPLAIN + runtime must stay identical)."""
+    return f"""
                 WITH bounds AS (
                     SELECT
                         (date_trunc('day', now() AT TIME ZONE :tz) AT TIME ZONE :tz)
@@ -47,9 +39,11 @@ async def partner_dashboard_summary(
                             AND COALESCE(b.amount_due_online, 0) > 0
                         ) AS settlement_flag
                     FROM bookings b
+                    CROSS JOIN bounds
                     WHERE b.pujari_id = :pid
                       AND b.cancelled_at IS NULL
                       AND b.completed_at IS NOT NULL
+                      AND b.completed_at >= bounds.week_start
                 )
                 SELECT
                     COALESCE(SUM(j.earned_inr) FILTER (
@@ -69,7 +63,18 @@ async def partner_dashboard_summary(
                     ) AS settlement_any
                 FROM jobs j
                 """
-            ),
+
+
+async def partner_dashboard_summary(
+    db: AsyncSession, *, pujari_id: uuid.UUID
+) -> dict:
+    settings = get_settings()
+    tz = settings.PLATFORM_TIMEZONE
+    now_utc = dt.datetime.now(dt.UTC)
+
+    agg = (
+        await db.execute(
+            text(partner_dashboard_aggregate_sql()),
             {"pid": str(pujari_id), "tz": tz},
         )
     ).mappings().one()
