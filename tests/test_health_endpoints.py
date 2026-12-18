@@ -1,4 +1,4 @@
-"""LB /health vs ops /health/workers."""
+"""LB /health vs ops /health/workers (token-gated)."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
@@ -6,12 +6,19 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.core.config import get_settings
 from app.main import create_app
+
+_TEST_TOKEN = "test-health-workers-token-32chars-min"
 
 
 @pytest.fixture
-def api_app():
-    return create_app()
+def api_app(monkeypatch):
+    monkeypatch.setenv("HEALTH_WORKERS_TOKEN", _TEST_TOKEN)
+    get_settings.cache_clear()
+    app = create_app()
+    yield app
+    get_settings.cache_clear()
 
 
 @pytest.mark.asyncio
@@ -40,6 +47,35 @@ async def test_health_ok_when_db_and_redis_up(api_app):
 
 
 @pytest.mark.asyncio
+async def test_health_workers_disabled_without_token_config(monkeypatch):
+    monkeypatch.delenv("HEALTH_WORKERS_TOKEN", raising=False)
+    monkeypatch.setenv("HEALTH_WORKERS_TOKEN", "")
+    get_settings.cache_clear()
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.get("/health/workers", headers={"X-Health-Token": _TEST_TOKEN})
+    get_settings.cache_clear()
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_health_workers_wrong_token_returns_404(api_app):
+    transport = ASGITransport(app=api_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.get("/health/workers", headers={"X-Health-Token": "wrong"})
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_health_workers_missing_header_returns_404(api_app):
+    transport = ASGITransport(app=api_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.get("/health/workers")
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_health_workers_degraded_when_sweep_stale(api_app):
     payload = {
         "status": "degraded",
@@ -50,6 +86,7 @@ async def test_health_workers_degraded_when_sweep_stale(api_app):
         "queue_backlog": {"sweep": 0},
         "workers": {"beat": {"alive": False}},
     }
+    headers = {"X-Health-Token": _TEST_TOKEN}
     with patch(
         "app.services.celery_health.build_workers_health",
         new_callable=AsyncMock,
@@ -57,7 +94,7 @@ async def test_health_workers_degraded_when_sweep_stale(api_app):
     ):
         transport = ASGITransport(app=api_app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
-            res = await client.get("/health/workers")
+            res = await client.get("/health/workers", headers=headers)
 
     assert res.status_code == 503
     assert res.json()["sweep_stale"] is True
@@ -74,6 +111,7 @@ async def test_health_workers_ok_when_workers_healthy(api_app):
         "queue_backlog": {},
         "workers": {"notify": {"alive": True}},
     }
+    headers = {"X-Health-Token": _TEST_TOKEN}
     with patch(
         "app.services.celery_health.build_workers_health",
         new_callable=AsyncMock,
@@ -81,7 +119,7 @@ async def test_health_workers_ok_when_workers_healthy(api_app):
     ):
         transport = ASGITransport(app=api_app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
-            res = await client.get("/health/workers")
+            res = await client.get("/health/workers", headers=headers)
 
     assert res.status_code == 200
     assert res.json()["status"] == "ok"

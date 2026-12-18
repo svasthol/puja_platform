@@ -1,6 +1,9 @@
 """Celery worker + queue health for GET /health/workers (not load-balancer)."""
 from __future__ import annotations
 
+import asyncio
+import time
+from copy import deepcopy
 from typing import Any
 
 import redis as redis_lib
@@ -12,12 +15,24 @@ from app.workers.sweep_heartbeat import SWEEP_STALE_SECONDS
 
 MONITORED_QUEUES = ("sweep", "dispatch", "refund", "reconcile", "notifications")
 QUEUE_BACKLOG_WARN = 50
+WORKERS_HEALTH_CACHE_TTL_S = 10.0
 
 _WORKER_ROLES: dict[str, frozenset[str]] = {
     "critical": frozenset({"sweep", "dispatch"}),
     "money": frozenset({"refund", "reconcile"}),
     "notify": frozenset({"notifications"}),
 }
+
+_cache_lock = asyncio.Lock()
+_cached_monotonic: float = 0.0
+_cached_payload: dict[str, Any] | None = None
+
+
+def clear_workers_health_cache() -> None:
+    """Test helper — drop in-process cache."""
+    global _cached_monotonic, _cached_payload
+    _cached_monotonic = 0.0
+    _cached_payload = None
 
 
 def _broker_redis() -> redis_lib.Redis:
@@ -73,11 +88,7 @@ def _read_sweep_age_seconds() -> float | None:
         return None
 
 
-async def build_workers_health(
-    *,
-    sweep_age_seconds: float | None = None,
-) -> dict[str, Any]:
-    """Compose monitoring payload; caller sets HTTP status from `degraded`."""
+async def _compute_workers_health(*, sweep_age_seconds: float | None) -> dict[str, Any]:
     if sweep_age_seconds is None:
         sweep_age_seconds = await to_thread.run_sync(_read_sweep_age_seconds)
     sweep_stale = (
@@ -118,3 +129,22 @@ async def build_workers_health(
         "workers": workers,
         "env": get_settings().APP_ENV,
     }
+
+
+async def build_workers_health(
+    *,
+    sweep_age_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Compose monitoring payload; shared 10s cache, one inspect at a time."""
+    global _cached_monotonic, _cached_payload
+    now = time.monotonic()
+    async with _cache_lock:
+        if (
+            _cached_payload is not None
+            and (now - _cached_monotonic) < WORKERS_HEALTH_CACHE_TTL_S
+        ):
+            return deepcopy(_cached_payload)
+        payload = await _compute_workers_health(sweep_age_seconds=sweep_age_seconds)
+        _cached_payload = payload
+        _cached_monotonic = now
+        return deepcopy(payload)

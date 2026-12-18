@@ -4,10 +4,11 @@ FastAPI application factory.
 Start locally:
     uvicorn app.main:app --reload --port 8000
 """
+import hmac
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 from sqlalchemy import text
@@ -105,8 +106,20 @@ def create_app() -> FastAPI:
             },
         )
 
+    def _require_health_workers_token(
+        x_health_token: str | None = Header(default=None, alias="X-Health-Token"),
+    ) -> None:
+        expected = (get_settings().HEALTH_WORKERS_TOKEN or "").strip()
+        if not expected:
+            raise HTTPException(status_code=404)
+        provided = (x_health_token or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=404)
+
     @app.get("/health/workers")
-    async def health_workers():
+    async def health_workers(
+        _: None = Depends(_require_health_workers_token),
+    ):
         """Ops/monitoring: sweep heartbeat, queue backlog, Celery worker roles. Not for LB."""
         from app.services.celery_health import build_workers_health
 

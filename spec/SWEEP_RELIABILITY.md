@@ -32,7 +32,7 @@ Bookings stayed in `requested` for hours after `dispatch_deadline` passed becaus
    celery -A app.workers.celery_app worker --loglevel=info -Q sweep,dispatch,refund,reconcile,notifications --pool=solo
    ```
 2. **Apply migration 024:** `python scripts/apply_migration_024.py`
-3. **Monitor `GET /health/workers` (not the load balancer):** `sweep_stale: true` or `sweep_age_seconds > 120` → page ops (beat dead or sweep failing). **`GET /health`** is **db + redis only** so prod LB does not drop API pods when beat/Celery hiccups.
+3. **Monitor `GET /health/workers` (not the load balancer):** requires header **`X-Health-Token`** matching `HEALTH_WORKERS_TOKEN` in api.env (endpoint **404** when token unset/wrong). `sweep_stale: true` or `sweep_age_seconds > 120` → page ops. **`GET /health`** is **db + redis only** so prod LB does not drop API pods when beat/Celery hiccups.
 4. **Redis:** use stable endpoint (Elastic IP / DNS); prod requires `requirepass` + TLS.
 
 ## Code map

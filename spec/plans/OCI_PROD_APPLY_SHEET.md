@@ -101,7 +101,7 @@ bash scripts/bootstrap.sh
 | 4.3 | Deploy API + workers + beat — **MVP: systemd + venv** (staging pattern); OCIR/quadlets = Phase 8 (**P0** punch-list) | **CI** / **MANUAL** | `app-*` | ☐ |
 | 4.4 | **Flexible LB (L7) terminates TLS** → app nodes **`:8000` (uvicorn)** — **no nginx on prod app VMs** | **MANUAL** / **ANSIBLE** | `app-*` | ☐ |
 | 4.5 | Razorpay / Setu webhook URLs → public `https://api.<domain>/...` | **MANUAL** | Vendor dashboards | ☐ |
-| 4.6 | `GET https://api.<domain>/health` → ok; `sweep_age_seconds` sane | **MANUAL** | curl / monitor | ☐ |
+| 4.6 | `GET https://api.<domain>/health` → ok (LB); `GET …/health/workers` + `X-Health-Token` → sweep sane | **MANUAL** | curl / monitor | ☐ |
 | 4.7 | **WAF** policy attached to Flexible LB (manual); detection → enforce | **MANUAL** | See [`WAF_EDGE_TRAFFIC.md`](./WAF_EDGE_TRAFFIC.md) | ☐ |
 
 **G1 (PgBouncer):** App image must include `prepare_threshold=None` on engine + `get_connection()` (shipped in repo).

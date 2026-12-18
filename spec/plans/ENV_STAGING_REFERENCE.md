@@ -75,6 +75,12 @@ Admin **Settings → KYC vendor** picks active vendor for **new** requests; env 
 | `TOTP_VERIFY_WINDOW` | 1 |
 | `TOTP_ENC_KEYS` | "" |
 
+### Ops monitoring
+
+| Variable | Default |
+|----------|---------|
+| `HEALTH_WORKERS_TOKEN` | "" — if empty, `GET /health/workers` returns **404**. Set on staging/prod VM (`openssl rand -hex 32`). Scripts send `X-Health-Token`; **never** commit the real value. Load balancer uses `/health` or `/health/live` only. |
+
 ### Payments & launch
 
 | Variable | Default |
