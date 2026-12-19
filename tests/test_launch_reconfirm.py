@@ -321,7 +321,7 @@ async def test_reconfirm_skips_instant_lead_booking(session, seed, uniq):
     bid = await _insert_confirmed_booking(
         session,
         uniq,
-        slot_offset=_slot_offset_hours(5, uniq),
+        slot_offset=_slot_offset_hours(4, uniq),
         confirmed_offset="-2 hours",
         pujari_id=PUJARI2,
     )
