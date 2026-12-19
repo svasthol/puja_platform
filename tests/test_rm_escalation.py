@@ -14,6 +14,24 @@ PUJA = "11111111-1111-1111-1111-111111111111"
 ADDRESS = "dddddddd-0000-0000-0000-000000000001"
 
 
+def _ist_wall(ts_expr: str) -> str:
+    return f"(({ts_expr}) AT TIME ZONE 'Asia/Kolkata')"
+
+
+@pytest.fixture(autouse=True)
+async def _session_timezone_utc(session):
+    await session.execute(text("SET TIME ZONE 'UTC'"))
+    await session.commit()
+
+
+def _worker_conn_utc():
+    conn = get_connection()
+    with conn.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
+    return conn
+
+
 async def _require_migration_014(session) -> None:
     row = (
         await session.execute(
@@ -66,8 +84,8 @@ async def _seed_unaccepted_advance(
                 dispatch_mode, booking_class, created_at, updated_at
             ) VALUES (
                 :bid, :uid, :puja, :addr, :sid, :cpid,
-                ({slot_offset_sql})::date,
-                ({slot_offset_sql})::time,
+                {_ist_wall(slot_offset_sql)}::date,
+                {_ist_wall(slot_offset_sql)}::time,
                 90, 2100, 2100, 0, 'full_online', {paid_at_sql},
                 'broadcast', 'advance', now(), now()
             )
@@ -126,7 +144,7 @@ async def test_rule1_no_accept_escalation(session, seed, uniq):
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         result = scan_rm_escalations(conn)
         no_accept_at, t24_at = _markers(conn, bid)
@@ -153,7 +171,7 @@ async def test_rule1_skips_recent_payment(session, seed, uniq):
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         result = scan_rm_escalations(conn)
         no_accept_at, _ = _markers(conn, bid)
@@ -177,7 +195,7 @@ async def test_rule2_approaching_slot_escalation(session, seed, uniq):
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         result = scan_rm_escalations(conn)
         no_accept_at, t24_at = _markers(conn, bid)
@@ -203,7 +221,7 @@ async def test_rule2_skips_inside_fail_window(session, seed, uniq):
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         result = scan_rm_escalations(conn)
         _, t24_at = _markers(conn, bid)
@@ -227,7 +245,7 @@ async def test_rm_escalation_idempotent(session, seed, uniq):
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         first = scan_rm_escalations(conn)
         before = _markers(conn, bid)

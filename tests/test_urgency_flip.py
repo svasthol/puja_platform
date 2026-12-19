@@ -1,6 +1,7 @@
 """DV2-URGENCY-FLIP — escalate beat + live urgency on GET /v1/offers (§21.6.E)."""
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,6 +16,54 @@ CUSTOMER = "aaaaaaaa-0000-0000-0000-000000000001"
 PUJA = "11111111-1111-1111-1111-111111111111"
 ADDRESS = "dddddddd-0000-0000-0000-000000000001"
 PUJARI_USER1 = "bbbbbbbb-0000-0000-0000-000000000001"
+
+
+def _ist_wall(ts_expr: str) -> str:
+    return f"(({ts_expr}) AT TIME ZONE 'Asia/Kolkata')"
+
+
+@pytest.fixture(autouse=True)
+async def _session_timezone_utc(session):
+    await session.execute(text("SET TIME ZONE 'UTC'"))
+    await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _clear_competing_advance_urgency_rows(session):
+    """Avoid batch-cap picks other dev rows before the booking under test."""
+    await session.execute(
+        text(
+            """
+            UPDATE bookings b
+            SET cancelled_at = now(), updated_at = now()
+            FROM status_types st
+            WHERE st.id = b.status_id
+              AND b.cancelled_at IS NULL
+              AND b.booking_class = 'advance'
+              AND st.domain = 'booking'
+              AND st.code = 'requested'
+              AND b.pujari_id IS NULL
+            """
+        )
+    )
+    await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _apply_migration_043_for_urgency(session):
+    mig = (
+        Path(__file__).resolve().parents[1] / "spec/db/migration_043.sql"
+    ).read_text(encoding="utf-8")
+    await session.execute(text(mig))
+    await session.commit()
+
+
+def _worker_conn_utc():
+    conn = get_connection()
+    with conn.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
+    return conn
 
 
 def _pujari_principal() -> Principal:
@@ -90,8 +139,8 @@ async def _seed_advance_offer_near_slot(
                 dispatch_mode, booking_class, created_at, updated_at
             ) VALUES (
                 :bid, :uid, :puja, :addr, :sid, :cpid,
-                ({slot_offset_sql})::date,
-                ({slot_offset_sql})::time,
+                {_ist_wall(slot_offset_sql)}::date,
+                {_ist_wall(slot_offset_sql)}::time,
                 90, 2100, 2100, 0, 'full_online', now(),
                 'broadcast', 'advance', now(), now()
             )
@@ -175,7 +224,7 @@ async def test_escalate_flips_advance_booking_inside_lead_window(session, seed, 
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         before = _offer_expires_at(conn, aid)
         flipped = escalate_urgency_on_threshold(conn)
@@ -216,7 +265,7 @@ async def test_escalate_skips_advance_booking_outside_lead_window(session, seed,
     )
     await session.commit()
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         flipped = escalate_urgency_on_threshold(conn)
         escalated_at = _urgency_escalated_at(conn, bid)
@@ -253,7 +302,7 @@ async def test_lg_urgency_flip_idempotent(session, seed, uniq, monkeypatch):
         _capture_send,
     )
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         flipped1 = escalate_urgency_on_threshold(conn)
         for booking_id in flipped1:
@@ -417,8 +466,8 @@ async def test_born_escalated_on_first_ensure_dispatch_windows(session, seed, un
                 dispatch_mode, booking_class, created_at, updated_at
             ) VALUES (
                 :bid, :uid, :puja, :addr, :sid, :cpid,
-                (now() + interval '3 hours')::date,
-                (now() + interval '3 hours')::time,
+                ((now() + interval '3 hours') AT TIME ZONE 'Asia/Kolkata')::date,
+                ((now() + interval '3 hours') AT TIME ZONE 'Asia/Kolkata')::time,
                 90, 2100, 2100, 0, 'full_online', now(),
                 'broadcast', 'advance', now(), now()
             )
@@ -441,7 +490,7 @@ async def test_born_escalated_on_first_ensure_dispatch_windows(session, seed, un
 
     from app.services.dispatch_launch import ensure_dispatch_windows, load_dispatch_settings
 
-    conn = get_connection()
+    conn = _worker_conn_utc()
     try:
         with conn.cursor() as cur:
             settings = load_dispatch_settings(cur)
@@ -570,8 +619,8 @@ async def test_list_offers_frozen_instant_near_slot_stays_instant_urgency(sessio
                 dispatch_mode, booking_class, created_at, updated_at
             ) VALUES (
                 :bid, :uid, :puja, :addr, :sid, :cpid,
-                (now() + interval '2 hours')::date,
-                (now() + interval '2 hours')::time,
+                ((now() + interval '2 hours') AT TIME ZONE 'Asia/Kolkata')::date,
+                ((now() + interval '2 hours') AT TIME ZONE 'Asia/Kolkata')::time,
                 90, 2100, 2100, 0, 'full_online', now(),
                 'broadcast', 'instant', now(), now()
             )

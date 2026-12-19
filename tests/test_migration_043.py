@@ -27,6 +27,7 @@ async def test_migration_043_idempotent_and_preserves_admin_edit(session):
     return row
 
   assert await _val("min_booking_lead_hours") == 12
+  assert await _val("reconfirm_ping_hours_before_slot") == 8
 
   await session.execute(
     text(

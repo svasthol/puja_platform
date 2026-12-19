@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from fastapi import HTTPException, status as http
@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.dispatch_launch import _int_setting, slot_datetime
+from app.services.relationship_manager import fetch_default_rm_public
 
 BookingClass = Literal["instant", "advance"]
 
@@ -225,6 +226,39 @@ def assert_booking_gate(
             detail=gate_warning_payload(code, settings=settings),
         )
     return result
+
+
+def assert_slot_hold_gate(
+    scheduled_date: dt.date,
+    scheduled_time: dt.time,
+    settings: BookingGateSettings,
+    *,
+    now: dt.datetime | None = None,
+) -> BookingGateResult:
+    """Slot holds hard-fail only past/too-soon; night rules are advisory warnings on the response."""
+    result = evaluate_booking_gate(
+        scheduled_date, scheduled_time, settings, now=now
+    )
+    code = past_slot_error_code(result.lead_hours) or too_soon_error_code(
+        result.lead_hours, settings.min_booking_lead_hours
+    )
+    if code is not None:
+        raise HTTPException(
+            http.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=gate_warning_payload(code, settings=settings),
+        )
+    return result
+
+
+async def resolve_booking_gate_settings(db: AsyncSession) -> BookingGateSettings:
+    """Booking gate settings with support_phone fallen back to default RM (matches app-config)."""
+    settings = await load_booking_gate_settings(db)
+    if settings.support_phone is not None:
+        return settings
+    rm = await fetch_default_rm_public(db)
+    if rm is None or not rm.phone:
+        return settings
+    return replace(settings, support_phone=rm.phone)
 
 
 async def load_booking_gate_settings(db: AsyncSession) -> BookingGateSettings:

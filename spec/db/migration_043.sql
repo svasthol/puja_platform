@@ -22,3 +22,9 @@ SET value_json = '8'::jsonb,
     updated_at = now()
 WHERE key = 'reconfirm_lead_hours'
   AND value_json = '24'::jsonb;
+
+UPDATE platform_settings
+SET value_json = '8'::jsonb,
+    updated_at = now()
+WHERE key = 'reconfirm_ping_hours_before_slot'
+  AND value_json = '24'::jsonb;

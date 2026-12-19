@@ -38,10 +38,10 @@ from app.schemas.common import decode_cursor, encode_cursor
 from app.services import booking_service, cancellation_service, payment_verify_service, razorpay_client
 from app.services.razorpay_client import RazorpayError
 from app.services.booking_gate import (
-    assert_booking_gate,
+    assert_slot_hold_gate,
+    resolve_booking_gate_settings,
     evaluate_booking_gate,
     gate_warning_payload,
-    load_booking_gate_settings,
     night_gate_error_code,
 )
 from app.services.launch_policy import DIRECT_BOOKING_ENABLED, reject_direct_booking
@@ -145,8 +145,8 @@ async def create_slot_hold(
     if payload.pujari_id is not None:
         reject_direct_booking()
     now = dt.datetime.now(dt.UTC)
-    gate_settings = await load_booking_gate_settings(db)
-    assert_booking_gate(payload.date, payload.time, gate_settings, now=now)
+    gate_settings = await resolve_booking_gate_settings(db)
+    assert_slot_hold_gate(payload.date, payload.time, gate_settings, now=now)
     hold = SlotHold(
         id=uuid.uuid4(),
         user_id=p.user_id,
@@ -165,7 +165,7 @@ async def create_slot_hold(
         gate.booking_class, gate.is_night, gate_settings.night_bookings_enabled
     )
     if code is not None:
-        payload_dict = gate_warning_payload(code)
+        payload_dict = gate_warning_payload(code, settings=gate_settings)
         warnings.append(GateWarning(**payload_dict))
     return SlotHoldResponse(
         hold_id=hold.id,

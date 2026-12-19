@@ -27,6 +27,7 @@ _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 _ADMIN_DISPATCH_EXTRA_KEYS = (
     "night_bookings_enabled",
     "reconfirm_lead_hours",
+    "reconfirm_ping_hours_before_slot",
     "reconfirm_quiet_hours_start",
     "reconfirm_quiet_hours_end",
 )
@@ -62,6 +63,7 @@ class DispatchPolicyView:
   rebroadcast_on_urgency_flip: bool
   night_bookings_enabled: bool
   reconfirm_lead_hours: int
+  reconfirm_ping_hours_before_slot: int
   reconfirm_quiet_hours_start: str
   reconfirm_quiet_hours_end: str
   updated_at: str | None = None
@@ -164,6 +166,16 @@ def _validate_policy(view: DispatchPolicyView) -> None:
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "reconfirm_lead_hours: must be between 1 and 48.",
         )
+    if not 1 <= view.reconfirm_ping_hours_before_slot <= 48:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "reconfirm_ping_hours_before_slot: must be between 1 and 48.",
+        )
+    if view.reconfirm_ping_hours_before_slot > view.reconfirm_lead_hours:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "reconfirm_ping_hours_before_slot: must be less than or equal to reconfirm_lead_hours.",
+        )
 
 
 def _dispatch_json_value(key: str, view: DispatchPolicyView) -> Any:
@@ -222,6 +234,9 @@ async def fetch_dispatch_policy(db: AsyncSession) -> DispatchPolicyView:
         rebroadcast_on_urgency_flip=launch.rebroadcast_on_urgency_flip,
         night_bookings_enabled=_bool_setting(by_key.get("night_bookings_enabled"), False),
         reconfirm_lead_hours=_int_setting(by_key.get("reconfirm_lead_hours"), 24),
+        reconfirm_ping_hours_before_slot=_int_setting(
+            by_key.get("reconfirm_ping_hours_before_slot"), 24
+        ),
         reconfirm_quiet_hours_start=_hhmm_from_row(
             by_key.get("reconfirm_quiet_hours_start"), dt.time(22, 0)
         ),

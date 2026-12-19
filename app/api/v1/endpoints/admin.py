@@ -490,6 +490,7 @@ def _dispatch_view_from_update(
         ),
         night_bookings_enabled=payload.night_bookings_enabled,
         reconfirm_lead_hours=payload.reconfirm_lead_hours,
+        reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
         reconfirm_quiet_hours_start=payload.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end=payload.reconfirm_quiet_hours_end,
     )

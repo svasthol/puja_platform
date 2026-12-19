@@ -138,6 +138,14 @@ async def session(engine):
         yield s
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def _db_session_timezone_utc(session, request):
+    if request.node.get_closest_marker("repo_gate_only"):
+        return
+    await session.execute(text("SET TIME ZONE 'UTC'"))
+    await session.commit()
+
+
 @pytest_asyncio.fixture
 async def seed(engine):
     """Idempotent baseline fixtures: 2 customers, 2 pujaris, 1 puja, 1 address, policy."""
