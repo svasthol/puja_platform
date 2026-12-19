@@ -38,9 +38,17 @@ async def load_app_config(db: AsyncSession) -> AppConfigResponse:
     muhurat_help = await fetch_default_rm_public(db)
     boundary_enabled = await load_service_boundary_enabled(db)
     pan_product = (_settings.KYC_SETU_PAN_PRODUCT_ID or "").strip()
+    support_phone = gate.support_phone
+    support_email = gate.support_email
+    if support_phone is None and muhurat_help is not None:
+        support_phone = muhurat_help.phone
+
     return AppConfigResponse(
         night_bookings_enabled=gate.night_bookings_enabled,
         instant_lead_hours=gate.instant_lead_hours,
+        min_booking_lead_hours=gate.min_booking_lead_hours,
+        support_phone=support_phone,
+        support_email=support_email,
         advance_booking_amount=advance,
         booking_fee=booking_fee,
         booking_fee_label=fee_label or BOOKING_FEE_LABEL,

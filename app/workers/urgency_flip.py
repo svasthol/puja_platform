@@ -15,6 +15,7 @@ import structlog
 from app.core.config import get_settings
 from app.services.booking_gate import compute_lead_hours
 from app.services.dispatch_launch import (
+    booking_scheduled_slot_sql,
     load_dispatch_settings,
     load_quiet_hours,
     slot_datetime,
@@ -70,8 +71,9 @@ def escalate_urgency_on_threshold(conn) -> list[str]:
         quiet_start, quiet_end = load_quiet_hours(cur)
         now_local = _now_local(conn)
 
+        slot_sql = booking_scheduled_slot_sql("b")
         cur.execute(
-            """
+            f"""
             SELECT b.id, b.scheduled_date, b.scheduled_time, bds.dispatch_deadline,
                    bds.urgency_escalated_at
             FROM bookings b
@@ -83,7 +85,7 @@ def escalate_urgency_on_threshold(conn) -> list[str]:
               AND b.pujari_id IS NULL
               AND b.cancelled_at IS NULL
               AND bds.urgency_escalated_at IS NULL
-              AND (b.scheduled_date + b.scheduled_time) > now()
+              AND {slot_sql} > now()
             FOR UPDATE OF bds SKIP LOCKED
             """
         )

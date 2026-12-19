@@ -42,6 +42,7 @@ from app.schemas.admin import (
     BookingFeeUpdate,
     AdminMeResponse,
     CredentialProvisionResponse,
+    DispatchPolicyPreviewResponse,
     DispatchPolicyResponse,
     DispatchPolicyUpdate,
     KycVendorOption,
@@ -55,6 +56,7 @@ from app.schemas.admin import (
 from app.services.admin_dispatch_policy import (
     AUDIT_ENTITY_ID,
     DispatchPolicyView,
+    compute_dispatch_policy_preview,
     fetch_dispatch_policy,
     persist_dispatch_policy,
 )
@@ -417,7 +419,9 @@ async def set_tds_facilitation(
 
 
 def _dispatch_policy_response(view: DispatchPolicyView) -> DispatchPolicyResponse:
+    preview = compute_dispatch_policy_preview(view)
     return DispatchPolicyResponse(
+        min_booking_lead_hours=view.min_booking_lead_hours,
         instant_lead_hours=view.instant_lead_hours,
         instant_dispatch_minutes=view.instant_dispatch_minutes,
         advance_dispatch_start_hours=view.advance_dispatch_start_hours,
@@ -435,8 +439,14 @@ def _dispatch_policy_response(view: DispatchPolicyView) -> DispatchPolicyRespons
         escalated_offer_ttl_seconds=view.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=view.rebroadcast_on_urgency_flip,
         night_bookings_enabled=view.night_bookings_enabled,
+        reconfirm_lead_hours=view.reconfirm_lead_hours,
         reconfirm_quiet_hours_start=view.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end=view.reconfirm_quiet_hours_end,
+        preview=DispatchPolicyPreviewResponse(
+            slot=preview.slot,
+            urgent_at=preview.urgent_at,
+            stops_at=preview.stops_at,
+        ),
         updated_at=view.updated_at,
     )
 
@@ -445,6 +455,7 @@ def _dispatch_view_from_update(
     payload: DispatchPolicyUpdate, current: DispatchPolicyView
 ) -> DispatchPolicyView:
     return DispatchPolicyView(
+        min_booking_lead_hours=payload.min_booking_lead_hours,
         instant_lead_hours=payload.instant_lead_hours,
         instant_dispatch_minutes=payload.instant_dispatch_minutes,
         advance_dispatch_start_hours=payload.advance_dispatch_start_hours,
@@ -478,6 +489,8 @@ def _dispatch_view_from_update(
             else current.rebroadcast_on_urgency_flip
         ),
         night_bookings_enabled=payload.night_bookings_enabled,
+        reconfirm_lead_hours=payload.reconfirm_lead_hours,
+        reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
         reconfirm_quiet_hours_start=payload.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end=payload.reconfirm_quiet_hours_end,
     )

@@ -63,7 +63,14 @@ export const credentialProvisionSchema = z.object({
 
 export type AdvanceAmount = z.infer<typeof advanceAmountSchema>;
 export type BookingFee = z.infer<typeof bookingFeeSchema>;
+const dispatchPolicyPreviewSchema = z.object({
+  slot: z.string(),
+  urgent_at: z.string(),
+  stops_at: z.string(),
+});
+
 export const dispatchPolicySchema = z.object({
+  min_booking_lead_hours: z.number(),
   instant_lead_hours: z.number(),
   instant_dispatch_minutes: z.number(),
   advance_dispatch_start_hours: z.number(),
@@ -81,8 +88,10 @@ export const dispatchPolicySchema = z.object({
   escalated_offer_ttl_seconds: z.number(),
   rebroadcast_on_urgency_flip: z.boolean(),
   night_bookings_enabled: z.boolean(),
+  reconfirm_lead_hours: z.number(),
   reconfirm_quiet_hours_start: z.string(),
   reconfirm_quiet_hours_end: z.string(),
+  preview: dispatchPolicyPreviewSchema,
   updated_at: z.string().nullable().optional(),
 });
 
@@ -121,6 +130,7 @@ export const serviceBoundaryProbeSchema = z.object({
 });
 
 export const dispatchPolicyUpdateSchema = z.object({
+  min_booking_lead_hours: z.coerce.number().min(2).max(72),
   instant_lead_hours: z.coerce.number().min(1).max(48),
   instant_dispatch_minutes: z.coerce.number().min(5).max(180),
   advance_dispatch_start_hours: z.coerce.number().min(1).max(48),
@@ -138,6 +148,7 @@ export const dispatchPolicyUpdateSchema = z.object({
   escalated_offer_ttl_seconds: z.coerce.number().min(60).max(7200),
   rebroadcast_on_urgency_flip: z.boolean(),
   night_bookings_enabled: z.boolean(),
+  reconfirm_lead_hours: z.coerce.number().min(1).max(48),
   reconfirm_quiet_hours_start: z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/),
   reconfirm_quiet_hours_end: z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/),
   change_reason: z.string().max(300).optional().nullable(),

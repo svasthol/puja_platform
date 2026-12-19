@@ -99,12 +99,16 @@ def test_night_gate_error_codes():
 
 
 def test_assert_booking_gate_instant_night_raises():
-    settings = BookingGateSettings(instant_lead_hours=4, night_bookings_enabled=False)
+    settings = BookingGateSettings(
+        instant_lead_hours=4, min_booking_lead_hours=2, night_bookings_enabled=False
+    )
     # 2036-06-16 02:00 IST = 2036-06-15 20:30 UTC; now 18:00 UTC -> ~2.5h lead -> instant
     now = dt.datetime(2036, 6, 15, 18, 0, tzinfo=dt.UTC)
     with pytest.raises(HTTPException) as exc:
         assert_booking_gate(dt.date(2036, 6, 16), dt.time(2, 0), settings, now=now)
-    assert exc.value.detail == gate_warning_payload("INSTANT_NIGHT_BLOCKED")
+    assert exc.value.detail == gate_warning_payload(
+        "INSTANT_NIGHT_BLOCKED", settings=settings
+    )
 
 
 def test_assert_booking_gate_advance_night_launch_raises():
@@ -248,6 +252,15 @@ async def test_lg_night_gate_blocks_before_razorpay(session, seed, monkeypatch):
 async def test_lg_instant_night_blocked(session, seed, monkeypatch):
     """Instant-class night slot -> INSTANT_NIGHT_BLOCKED (permanent rule)."""
     await _require_migration_014(session)
+    await session.execute(
+        text(
+            """
+            INSERT INTO platform_settings (key, value_json)
+            VALUES ('min_booking_lead_hours', '2'::jsonb)
+            ON CONFLICT (key) DO UPDATE SET value_json = '2'::jsonb
+            """
+        )
+    )
 
     user_id = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
     puja_id = uuid.UUID("11111111-1111-1111-1111-111111111111")

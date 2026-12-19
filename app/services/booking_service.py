@@ -29,7 +29,7 @@ from app.models.lookups import CancellationPolicy
 from app.schemas.booking import BookingCreate, BookingCreateResponse
 from app.services import razorpay_client
 from app.services.razorpay_client import RazorpayError
-from app.services.booking_gate import assert_booking_gate, load_booking_gate_settings
+from app.services.booking_gate import assert_booking_gate, resolve_booking_gate_settings
 from app.services.dispatch_supply import assert_dispatch_supply
 from app.services.pricing import (
     BOOKING_FEE_LABEL,
@@ -357,7 +357,7 @@ async def prepare_booking_checkout(
         payment_mode=payment_mode,
     )
 
-    gate_settings = await load_booking_gate_settings(db)
+    gate_settings = await resolve_booking_gate_settings(db)
     gate = assert_booking_gate(slot_date, slot_time, gate_settings, now=now)
 
     await assert_dispatch_supply(

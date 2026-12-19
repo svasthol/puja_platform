@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import structlog
 
-from app.services.dispatch_launch import load_dispatch_settings
+from app.services.dispatch_launch import booking_scheduled_slot_sql, load_dispatch_settings
 from app.workers.sweep import get_connection
 
 log = structlog.get_logger("rm_escalation")
@@ -33,6 +33,7 @@ def scan_rm_escalations(conn) -> dict[str, list[str]]:
         no_accept_hours = settings.rm_escalation_hours_no_accept
         t24_hours = settings.rm_escalation_t24_hours
         fail_hours = settings.advance_dispatch_fail_hours
+        slot_sql = booking_scheduled_slot_sql("b")
 
         cur.execute(
             f"""
@@ -44,8 +45,7 @@ def scan_rm_escalations(conn) -> dict[str, list[str]]:
                 WHERE {_ADVANCE_REQUESTED_SCOPE}
                   AND b.paid_at IS NOT NULL
                   AND b.paid_at <= now() - make_interval(hours => %s)
-                  AND (b.scheduled_date + b.scheduled_time)
-                      > now() + make_interval(hours => %s)
+                  AND {slot_sql} > now() + make_interval(hours => %s)
                   AND bds.rm_escalated_no_accept_at IS NULL
                 FOR UPDATE OF bds SKIP LOCKED
             ),
@@ -71,9 +71,9 @@ def scan_rm_escalations(conn) -> dict[str, list[str]]:
                 JOIN booking_dispatch_state bds ON bds.booking_id = b.id
                 JOIN status_types st ON st.id = b.status_id
                 WHERE {_ADVANCE_REQUESTED_SCOPE}
-                  AND (b.scheduled_date + b.scheduled_time)
+                  AND {slot_sql}
                       <= now() + make_interval(hours => %s)
-                  AND (b.scheduled_date + b.scheduled_time)
+                  AND {slot_sql}
                       > now() + make_interval(hours => %s)
                   AND bds.rm_escalated_t24_at IS NULL
                 FOR UPDATE OF bds SKIP LOCKED

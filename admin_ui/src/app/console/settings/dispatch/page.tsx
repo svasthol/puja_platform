@@ -95,6 +95,7 @@ export default function DispatchPolicySettingsPage() {
     setNight(data.night_bookings_enabled);
     setRebroadcastFlip(data.rebroadcast_on_urgency_flip);
     setForm({
+      min_booking_lead_hours: String(data.min_booking_lead_hours),
       instant_lead_hours: String(data.instant_lead_hours),
       urgency_escalation_lead_hours: String(data.urgency_escalation_lead_hours),
       escalated_offer_ttl_seconds: String(data.escalated_offer_ttl_seconds),
@@ -109,6 +110,7 @@ export default function DispatchPolicySettingsPage() {
       rm_escalation_hours_no_accept: String(data.rm_escalation_hours_no_accept),
       rm_escalation_t24_hours: String(data.rm_escalation_t24_hours),
       max_offer_rounds: String(data.max_offer_rounds),
+      reconfirm_lead_hours: String(data.reconfirm_lead_hours),
       reconfirm_quiet_hours_start: data.reconfirm_quiet_hours_start,
       reconfirm_quiet_hours_end: data.reconfirm_quiet_hours_end,
     });
@@ -117,6 +119,7 @@ export default function DispatchPolicySettingsPage() {
   const mutation = useMutation({
     mutationFn: () =>
       updateDispatchPolicy({
+        min_booking_lead_hours: Number(form.min_booking_lead_hours),
         instant_lead_hours: Number(form.instant_lead_hours),
         instant_dispatch_minutes: Number(form.instant_dispatch_minutes),
         advance_dispatch_start_hours: Number(form.advance_dispatch_start_hours),
@@ -134,6 +137,7 @@ export default function DispatchPolicySettingsPage() {
         escalated_offer_ttl_seconds: Number(form.escalated_offer_ttl_seconds),
         rebroadcast_on_urgency_flip: rebroadcastFlip,
         night_bookings_enabled: night,
+        reconfirm_lead_hours: Number(form.reconfirm_lead_hours),
         reconfirm_quiet_hours_start: form.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end: form.reconfirm_quiet_hours_end,
         change_reason: reason.trim() || undefined,
@@ -166,6 +170,13 @@ export default function DispatchPolicySettingsPage() {
           {isLoading && <p className="mt-4 text-sm text-ink-muted">Loading…</p>}
           {error && (
             <p className="mt-4 text-sm text-red-300">{(error as Error).message}</p>
+          )}
+
+          {data?.preview && (
+            <p className="mt-4 text-sm text-ink-muted">
+              Example: {data.preview.slot} slot → urgent at {data.preview.urgent_at}, stops
+              at {data.preview.stops_at}
+            </p>
           )}
 
           {data && (
@@ -205,6 +216,14 @@ export default function DispatchPolicySettingsPage() {
               </section>
 
               <section className="grid gap-4 sm:grid-cols-2">
+                <NumRow
+                  label="Minimum booking lead (hours)"
+                  value={form.min_booking_lead_hours ?? ""}
+                  onChange={(v) => setNum("min_booking_lead_hours", v)}
+                  disabled={!canEdit}
+                  min={2}
+                  max={72}
+                />
                 <NumRow
                   label="Instant booking threshold (hours)"
                   value={form.instant_lead_hours ?? ""}
@@ -327,6 +346,17 @@ export default function DispatchPolicySettingsPage() {
                   disabled={!canEdit}
                   min={1}
                   max={72}
+                />
+              </section>
+
+              <section className="grid gap-4 sm:grid-cols-2">
+                <NumRow
+                  label="Reconfirm minimum lead (hours)"
+                  value={form.reconfirm_lead_hours ?? ""}
+                  onChange={(v) => setNum("reconfirm_lead_hours", v)}
+                  disabled={!canEdit}
+                  min={1}
+                  max={48}
                 />
               </section>
 

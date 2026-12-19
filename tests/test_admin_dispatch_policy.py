@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -25,6 +26,18 @@ def _admin(uid: uuid.UUID) -> Principal:
 
 def _support(uid: uuid.UUID) -> Principal:
     return Principal(user_id=uid, app_context="admin", roles=("support",))
+
+
+_MIGRATION_043 = (
+    Path(__file__).resolve().parents[1] / "spec/db/migration_043.sql"
+).read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+async def _launch_reconfirm_db_posture(session):
+    """Idempotent migration 043 so reconfirm_ping_hours_before_slot <= reconfirm_lead_hours."""
+    await session.execute(text(_MIGRATION_043))
+    await session.commit()
 
 
 async def _mk_admin(session) -> uuid.UUID:
@@ -75,6 +88,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
 
     updated = await admin_ep.set_dispatch_policy(
         DispatchPolicyUpdate(
+            min_booking_lead_hours=current.min_booking_lead_hours,
             instant_lead_hours=current.instant_lead_hours,
             instant_dispatch_minutes=current.instant_dispatch_minutes,
             advance_dispatch_start_hours=current.advance_dispatch_start_hours,
@@ -88,6 +102,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
             rm_escalation_hours_no_accept=current.rm_escalation_hours_no_accept,
             rm_escalation_t24_hours=current.rm_escalation_t24_hours,
             night_bookings_enabled=current.night_bookings_enabled,
+            reconfirm_lead_hours=current.reconfirm_lead_hours,
             reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
             reconfirm_quiet_hours_end=current.reconfirm_quiet_hours_end,
             change_reason="launch posture",
@@ -118,6 +133,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
 
 def _update_from(current, **overrides) -> DispatchPolicyUpdate:
     fields = {
+        "min_booking_lead_hours": current.min_booking_lead_hours,
         "instant_lead_hours": current.instant_lead_hours,
         "instant_dispatch_minutes": current.instant_dispatch_minutes,
         "advance_dispatch_start_hours": current.advance_dispatch_start_hours,
@@ -131,6 +147,7 @@ def _update_from(current, **overrides) -> DispatchPolicyUpdate:
         "rm_escalation_hours_no_accept": current.rm_escalation_hours_no_accept,
         "rm_escalation_t24_hours": current.rm_escalation_t24_hours,
         "night_bookings_enabled": current.night_bookings_enabled,
+        "reconfirm_lead_hours": current.reconfirm_lead_hours,
         "reconfirm_quiet_hours_start": current.reconfirm_quiet_hours_start,
         "reconfirm_quiet_hours_end": current.reconfirm_quiet_hours_end,
     }
@@ -184,6 +201,7 @@ async def test_admin_rejects_escalation_lead_lte_fail_hours(session, seed):
     await session.commit()
     current = await fetch_dispatch_policy(session)
     bad = DispatchPolicyView(
+        min_booking_lead_hours=current.min_booking_lead_hours,
         instant_lead_hours=current.instant_lead_hours,
         instant_dispatch_minutes=current.instant_dispatch_minutes,
         advance_dispatch_start_hours=current.advance_dispatch_start_hours,
@@ -201,12 +219,55 @@ async def test_admin_rejects_escalation_lead_lte_fail_hours(session, seed):
         escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
         night_bookings_enabled=current.night_bookings_enabled,
+        reconfirm_lead_hours=current.reconfirm_lead_hours,
+        reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
         reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end=current.reconfirm_quiet_hours_end,
     )
     with pytest.raises(HTTPException) as exc:
         await persist_dispatch_policy(session, bad)
     assert exc.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_admin_rejects_reconfirm_ping_after_lead(session, seed):
+    from app.services.admin_dispatch_policy import (
+        DispatchPolicyView,
+        fetch_dispatch_policy,
+        persist_dispatch_policy,
+    )
+
+    actor = await _mk_admin(session)
+    await session.commit()
+    current = await fetch_dispatch_policy(session)
+    bad = DispatchPolicyView(
+        min_booking_lead_hours=current.min_booking_lead_hours,
+        instant_lead_hours=current.instant_lead_hours,
+        instant_dispatch_minutes=current.instant_dispatch_minutes,
+        advance_dispatch_start_hours=current.advance_dispatch_start_hours,
+        advance_dispatch_fail_hours=current.advance_dispatch_fail_hours,
+        reoffer_cooldown_minutes=current.reoffer_cooldown_minutes,
+        dispatch_buffer_minutes=current.dispatch_buffer_minutes,
+        immediate_dispatch_on_payment=current.immediate_dispatch_on_payment,
+        instant_offer_ttl_seconds=current.instant_offer_ttl_seconds,
+        advance_offer_ttl_hours=current.advance_offer_ttl_hours,
+        max_live_advance_offers_per_pujari=current.max_live_advance_offers_per_pujari,
+        rm_escalation_hours_no_accept=current.rm_escalation_hours_no_accept,
+        rm_escalation_t24_hours=current.rm_escalation_t24_hours,
+        max_offer_rounds=current.max_offer_rounds,
+        urgency_escalation_lead_hours=current.urgency_escalation_lead_hours,
+        escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
+        rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
+        night_bookings_enabled=current.night_bookings_enabled,
+        reconfirm_lead_hours=6,
+        reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
+        reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
+        reconfirm_quiet_hours_end=current.reconfirm_quiet_hours_end,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await persist_dispatch_policy(session, bad)
+    assert exc.value.status_code == 422
+    assert "reconfirm_ping_hours_before_slot" in str(exc.value.detail)
 
 
 def test_max_offer_rounds_rejects_negative():

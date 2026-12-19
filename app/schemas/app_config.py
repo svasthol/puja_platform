@@ -11,6 +11,9 @@ from app.schemas.relationship_manager import RelationshipManagerPublic
 class AppConfigResponse(BaseModel):
     night_bookings_enabled: bool
     instant_lead_hours: int
+    min_booking_lead_hours: int
+    support_phone: str | None = None
+    support_email: str | None = None
     advance_booking_amount: Decimal
     booking_fee: Decimal
     booking_fee_label: str
