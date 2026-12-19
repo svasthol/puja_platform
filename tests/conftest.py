@@ -26,9 +26,12 @@ would prove nothing. Run:
 """
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("PGTZ", "UTC")
+
 import asyncio
 import json
-import os
 import re
 import sys
 import uuid
@@ -136,14 +139,6 @@ async def session(engine):
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as s:
         yield s
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def _db_session_timezone_utc(session, request):
-    if request.node.get_closest_marker("repo_gate_only"):
-        return
-    await session.execute(text("SET TIME ZONE 'UTC'"))
-    await session.commit()
 
 
 @pytest_asyncio.fixture

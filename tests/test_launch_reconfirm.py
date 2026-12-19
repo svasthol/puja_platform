@@ -167,7 +167,9 @@ async def test_reconfirm_ping_waits_until_slot_minus_ping_hours(session, seed, u
     from app.services.reconfirmation import (
         bookings_needing_ping_sql,
         effective_ping_at,
+        is_quiet_hours,
         load_reconfirm_settings,
+        preceding_quiet_start,
     )
 
     mig = (
@@ -225,7 +227,15 @@ async def test_reconfirm_ping_waits_until_slot_minus_ping_hours(session, seed, u
 
         now_ist = dt.datetime.now(zoneinfo.ZoneInfo("Asia/Kolkata"))
         assert now_ist < ping_at
-        assert ping_at == slot_local - dt.timedelta(hours=settings.ping_hours_before_slot)
+        nominal = slot_local - dt.timedelta(hours=settings.ping_hours_before_slot)
+        if is_quiet_hours(
+            nominal, settings.quiet_hours_start, settings.quiet_hours_end
+        ):
+            assert ping_at == preceding_quiet_start(
+                nominal, settings.quiet_hours_start
+            )
+        else:
+            assert ping_at == nominal
 
         class _PingDueDatetime(dt.datetime):
             @classmethod
@@ -265,7 +275,7 @@ async def test_reconfirm_ping_sent_for_advance_booking(session, seed, uniq):
     bid = await _insert_confirmed_booking(
         session,
         uniq,
-        slot_offset=_slot_offset_hours(22, uniq),
+        slot_offset=_slot_offset_hours(6, uniq),
         confirmed_offset="-48 hours",
         pujari_id=PUJARI,
     )

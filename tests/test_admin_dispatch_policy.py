@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -25,6 +26,18 @@ def _admin(uid: uuid.UUID) -> Principal:
 
 def _support(uid: uuid.UUID) -> Principal:
     return Principal(user_id=uid, app_context="admin", roles=("support",))
+
+
+_MIGRATION_043 = (
+    Path(__file__).resolve().parents[1] / "spec/db/migration_043.sql"
+).read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+async def _launch_reconfirm_db_posture(session):
+    """Idempotent migration 043 so reconfirm_ping_hours_before_slot <= reconfirm_lead_hours."""
+    await session.execute(text(_MIGRATION_043))
+    await session.commit()
 
 
 async def _mk_admin(session) -> uuid.UUID:
