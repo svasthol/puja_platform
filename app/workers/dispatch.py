@@ -16,6 +16,8 @@ once that many offer rounds have lapsed. The legacy per-row `max_rounds` column 
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 import structlog
 
 from app.services.dispatch_launch import (
@@ -150,27 +152,56 @@ def exhaust_booking_no_pujari(cur, conn, booking_id: str) -> dict:
         "VALUES (gen_random_uuid(), %s, %s, NULL, now())",
         (booking_id, failed_id),
     )
+
+    refund_manual_review = False
     cur.execute(
         """
-        INSERT INTO refunds (id, payment_id, booking_id, amount, reason, status,
-                             attempt_count, next_attempt_at, created_at)
-        SELECT gen_random_uuid(), p.id, b.id,
+        SELECT p.id,
+               p.amount,
                CASE
                  WHEN b.payment_mode = 'booking_fee' THEN b.booking_fee
                  ELSE b.amount_due_online
-               END,
-               'no_pujari', 'pending', 0, now(), now()
+               END AS platform_fee,
+               COALESCE(SUM(r.amount) FILTER (WHERE r.status = 'succeeded'), 0) AS succeeded,
+               COALESCE(SUM(r.amount) FILTER (
+                   WHERE r.status IN ('pending', 'processing')
+               ), 0) AS in_flight
         FROM bookings b
         JOIN payments p ON p.booking_id = b.id AND p.status = 'success'
+        LEFT JOIN refunds r ON r.payment_id = p.id
         WHERE b.id = %s
-          AND (
-            (b.payment_mode = 'booking_fee' AND b.booking_fee > 0)
-            OR (b.payment_mode <> 'booking_fee' AND b.amount_due_online > 0)
-          )
-        ON CONFLICT DO NOTHING
+        GROUP BY p.id, p.amount, b.payment_mode, b.booking_fee, b.amount_due_online
         """,
         (booking_id,),
     )
+    pay_row = cur.fetchone()
+    if pay_row is not None:
+        _pay_id, pay_amount, platform_fee, succeeded, in_flight = pay_row
+        refundable = Decimal(str(pay_amount)) - Decimal(str(succeeded)) - Decimal(
+            str(in_flight)
+        )
+        fee_due = Decimal(str(platform_fee or 0))
+        if refundable > 0 and fee_due > 0:
+            refund_amount = min(fee_due, refundable)
+            cur.execute("SAVEPOINT exhaust_no_pujari_refund")
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO refunds (id, payment_id, booking_id, amount, reason, status,
+                                         attempt_count, next_attempt_at, created_at)
+                    VALUES (gen_random_uuid(), %s, %s, %s, 'no_pujari', 'pending',
+                            0, now(), now())
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (str(_pay_id), booking_id, refund_amount),
+                )
+            except Exception:
+                cur.execute("ROLLBACK TO SAVEPOINT exhaust_no_pujari_refund")
+                refund_manual_review = True
+                log.exception(
+                    "dispatch_exhaust_refund_insert_failed", booking_id=booking_id
+                )
+
     conn.commit()
     log.info("dispatch_exhausted", booking_id=booking_id)
     from app.monitoring.emit import AlertCandidate, record_ops_alert_sync
@@ -184,6 +215,19 @@ def exhaust_booking_no_pujari(cur, conn, booking_id: str) -> dict:
             payload={"booking_id": booking_id, "status": "failed_no_pujari"},
         ),
     )
+    if refund_manual_review:
+        record_ops_alert_sync(
+            conn,
+            AlertCandidate(
+                alert_type=AlertType.EXHAUST_REFUND_MANUAL_REVIEW,
+                subject_id=booking_id,
+                payload={
+                    "booking_id": booking_id,
+                    "status": "failed_no_pujari",
+                    "reason": "no_pujari_refund_insert_failed",
+                },
+            ),
+        )
     celery_app.send_task("app.workers.notifications.notify_no_pujari", args=[booking_id])
     return {"status": "failed_no_pujari"}
 

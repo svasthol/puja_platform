@@ -129,8 +129,10 @@ async def create_refund_override(
         await db.execute(
             text(
                 """
-                SELECT payment_mode, booking_fee, amount_due_online
-                FROM bookings WHERE id = :bid
+                SELECT b.payment_mode, b.booking_fee, b.amount_due_online, st.code AS status_code
+                FROM bookings b
+                JOIN status_types st ON st.id = b.status_id
+                WHERE b.id = :bid
                 """
             ),
             {"bid": str(payment["booking_id"])},
@@ -149,6 +151,18 @@ async def create_refund_override(
             {"pid": str(payment["id"])},
         )
     ).scalar_one()
+    in_flight = (
+        await db.execute(
+            text(
+                """
+                SELECT COALESCE(SUM(amount), 0) AS total
+                FROM refunds
+                WHERE payment_id = :pid AND status IN ('pending', 'processing')
+                """
+            ),
+            {"pid": str(payment["id"])},
+        )
+    ).scalar_one()
     remaining = Decimal(str(payment["amount"])) - Decimal(str(refunded))
     if booking is not None:
         platform_cap = platform_charge_amount(
@@ -162,6 +176,20 @@ async def create_refund_override(
             status.HTTP_409_CONFLICT,
             f"Refund amount exceeds remaining refundable balance (₹{remaining}).",
         )
+
+    payment_amount = Decimal(str(payment["amount"]))
+    total_committed = (
+        Decimal(str(refunded))
+        + Decimal(str(in_flight))
+        + amount
+    )
+    if booking is not None and total_committed >= payment_amount:
+        status_code = str(booking["status_code"])
+        if status_code in ("requested", "confirmed", "in_progress"):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Cancel the booking first.",
+            )
 
     now = dt.datetime.now(dt.UTC)
     refund = Refund(

@@ -74,10 +74,21 @@ def get_connection() -> psycopg.Connection:
     )
 
 
+def _rollback_conn(conn: psycopg.Connection | None) -> None:
+    if conn is None:
+        return
+    try:
+        conn.rollback()
+    except Exception:
+        log.exception("sweep_rollback_failed")
+
+
 def _safe_step(name: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T | None:
+    conn = args[0] if args and isinstance(args[0], psycopg.Connection) else None
     try:
         return fn(*args, **kwargs)
     except Exception:
+        _rollback_conn(conn)
         log.exception("sweep_step_failed", step=name)
         return None
 
@@ -254,6 +265,7 @@ def exhaust_past_dispatch_deadline(conn: psycopg.Connection) -> list[str]:
                 if result.get("status") == "failed_no_pujari":
                     exhausted.append(booking_id)
         except Exception:
+            _rollback_conn(conn)
             log.exception("dispatch_exhaust_failed", booking_id=booking_id)
     if exhausted:
         log.info("dispatch_deadline_exhausted", count=len(exhausted))
@@ -418,10 +430,15 @@ try:
 
         conn = get_connection()
         try:
-            summary = run_sweep(conn, redis_client=r)
+            try:
+                summary = run_sweep(conn, redis_client=r)
+            except Exception:
+                _rollback_conn(conn)
+                raise
             try:
                 record_worker_heartbeat(conn, SWEEP_WORKER_NAME, summary)
             except Exception:
+                _rollback_conn(conn)
                 log.exception("sweep_heartbeat_failed")
             broadcast_task = "app.workers.dispatch.broadcast_booking"
             for booking_id in summary["needs_initial_broadcast"]:
