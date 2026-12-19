@@ -95,16 +95,22 @@ def _safe_step(name: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T 
 
 def _dispatch_window_open_sql() -> str:
     """In-window predicate shared by initial broadcast and rebroadcast scans."""
-    return """
+    from app.services.dispatch_launch import booking_scheduled_slot_sql
+
+    slot_sql = booking_scheduled_slot_sql("b")
+    return f"""
               AND bds.dispatch_deadline IS NOT NULL
               AND bds.dispatch_deadline > now()
-              AND (b.scheduled_date + b.scheduled_time) > now()
+              AND {slot_sql} > now()
     """
 
 
 def _past_dispatch_exhaust_sql() -> str:
     """Bookings that must flip to failed_no_pujari (deadline passed or NULL + past slot)."""
-    return """
+    from app.services.dispatch_launch import booking_scheduled_slot_sql
+
+    slot_sql = booking_scheduled_slot_sql("b")
+    return f"""
             WHERE st.domain = 'booking' AND st.code = 'requested'
               AND b.pujari_id IS NULL
               AND b.cancelled_at IS NULL
@@ -112,7 +118,11 @@ def _past_dispatch_exhaust_sql() -> str:
                   (bds.dispatch_deadline IS NOT NULL AND bds.dispatch_deadline <= now())
                   OR (
                       bds.dispatch_deadline IS NULL
-                      AND (b.scheduled_date + b.scheduled_time) <= now()
+                      AND {slot_sql} <= now()
+                  )
+                  OR (
+                      b.booking_class = 'instant'
+                      AND {slot_sql} <= now()
                   )
               )
     """

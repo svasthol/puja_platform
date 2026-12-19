@@ -15,14 +15,18 @@ from app.services.dispatch_launch import (
     DISPATCH_PLATFORM_SETTING_KEYS,
     LaunchDispatchSettings,
     _bool_setting,
+    _int_setting,
     _settings_from_rows,
+    slot_datetime,
 )
+from app.services.escalated_delivery import effective_flip_at
 from app.services.reconfirmation import parse_hhmm
 
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 
 _ADMIN_DISPATCH_EXTRA_KEYS = (
     "night_bookings_enabled",
+    "reconfirm_lead_hours",
     "reconfirm_quiet_hours_start",
     "reconfirm_quiet_hours_end",
 )
@@ -39,6 +43,7 @@ AUDIT_ENTITY_ID = "dispatch_policy"
 class DispatchPolicyView:
   """Flattened policy for admin GET/PUT — mirrors worker + booking-gate consumers."""
 
+  min_booking_lead_hours: int
   instant_lead_hours: int
   instant_dispatch_minutes: int
   advance_dispatch_start_hours: int
@@ -56,9 +61,39 @@ class DispatchPolicyView:
   escalated_offer_ttl_seconds: int
   rebroadcast_on_urgency_flip: bool
   night_bookings_enabled: bool
+  reconfirm_lead_hours: int
   reconfirm_quiet_hours_start: str
   reconfirm_quiet_hours_end: str
   updated_at: str | None = None
+
+
+@dataclass(frozen=True)
+class DispatchPolicyPreview:
+    slot: str
+    urgent_at: str
+    stops_at: str
+
+
+def compute_dispatch_policy_preview(view: DispatchPolicyView) -> DispatchPolicyPreview:
+    """Example 09:00 IST slot — urgent flip (quiet clamp) and automated fail time."""
+    example_date = dt.date(2026, 7, 15)
+    example_time = dt.time(9, 0)
+    slot_local = slot_datetime(example_date, example_time)
+    quiet_start = parse_hhmm(view.reconfirm_quiet_hours_start, dt.time(22, 0))
+    quiet_end = parse_hhmm(view.reconfirm_quiet_hours_end, dt.time(8, 0))
+    urgent = effective_flip_at(
+        slot_local, view.urgency_escalation_lead_hours, quiet_start, quiet_end
+    )
+    stops = slot_local - dt.timedelta(hours=view.advance_dispatch_fail_hours)
+
+    def _fmt(ts: dt.datetime) -> str:
+        return ts.astimezone(slot_local.tzinfo).strftime("%Y-%m-%d %H:%M %Z")
+
+    return DispatchPolicyPreview(
+        slot="09:00",
+        urgent_at=_fmt(urgent),
+        stops_at=_fmt(stops),
+    )
 
 
 def _hhmm_to_json(value: str) -> str:
@@ -94,7 +129,40 @@ def _validate_policy(view: DispatchPolicyView) -> None:
     if view.urgency_escalation_lead_hours < view.instant_lead_hours:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "urgency_escalation_lead_hours must be >= instant_lead_hours (modal threshold).",
+            "urgency_escalation_lead_hours: must be >= instant_lead_hours (modal threshold).",
+        )
+    if not 2 <= view.min_booking_lead_hours <= 72:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "min_booking_lead_hours: must be between 2 and 72.",
+        )
+    if view.min_booking_lead_hours <= view.urgency_escalation_lead_hours:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "min_booking_lead_hours: must be greater than urgency_escalation_lead_hours.",
+        )
+    if view.rm_escalation_t24_hours > view.min_booking_lead_hours:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "rm_escalation_t24_hours: must be less than or equal to min_booking_lead_hours.",
+        )
+    if view.rm_escalation_t24_hours <= view.advance_dispatch_fail_hours:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "rm_escalation_t24_hours: must be greater than advance_dispatch_fail_hours.",
+        )
+    min_minutes = view.min_booking_lead_hours * 60
+    instant_window = view.dispatch_buffer_minutes + view.instant_dispatch_minutes
+    if min_minutes < instant_window:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "min_booking_lead_hours: too small for dispatch_buffer_minutes + "
+            "instant_dispatch_minutes — increase min_booking_lead_hours or reduce buffer/instant window.",
+        )
+    if not 1 <= view.reconfirm_lead_hours <= 48:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "reconfirm_lead_hours: must be between 1 and 48.",
         )
 
 
@@ -135,6 +203,7 @@ async def fetch_dispatch_policy(db: AsyncSession) -> DispatchPolicyView:
 
     launch: LaunchDispatchSettings = _settings_from_rows(by_key)
     return DispatchPolicyView(
+        min_booking_lead_hours=launch.min_booking_lead_hours,
         instant_lead_hours=launch.instant_lead_hours,
         instant_dispatch_minutes=launch.instant_dispatch_minutes,
         advance_dispatch_start_hours=launch.advance_dispatch_start_hours,
@@ -152,6 +221,7 @@ async def fetch_dispatch_policy(db: AsyncSession) -> DispatchPolicyView:
         escalated_offer_ttl_seconds=launch.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=launch.rebroadcast_on_urgency_flip,
         night_bookings_enabled=_bool_setting(by_key.get("night_bookings_enabled"), False),
+        reconfirm_lead_hours=_int_setting(by_key.get("reconfirm_lead_hours"), 24),
         reconfirm_quiet_hours_start=_hhmm_from_row(
             by_key.get("reconfirm_quiet_hours_start"), dt.time(22, 0)
         ),

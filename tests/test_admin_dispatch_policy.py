@@ -75,6 +75,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
 
     updated = await admin_ep.set_dispatch_policy(
         DispatchPolicyUpdate(
+            min_booking_lead_hours=current.min_booking_lead_hours,
             instant_lead_hours=current.instant_lead_hours,
             instant_dispatch_minutes=current.instant_dispatch_minutes,
             advance_dispatch_start_hours=current.advance_dispatch_start_hours,
@@ -88,6 +89,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
             rm_escalation_hours_no_accept=current.rm_escalation_hours_no_accept,
             rm_escalation_t24_hours=current.rm_escalation_t24_hours,
             night_bookings_enabled=current.night_bookings_enabled,
+            reconfirm_lead_hours=current.reconfirm_lead_hours,
             reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
             reconfirm_quiet_hours_end=current.reconfirm_quiet_hours_end,
             change_reason="launch posture",
@@ -118,6 +120,7 @@ async def test_admin_updates_immediate_dispatch(session, seed):
 
 def _update_from(current, **overrides) -> DispatchPolicyUpdate:
     fields = {
+        "min_booking_lead_hours": current.min_booking_lead_hours,
         "instant_lead_hours": current.instant_lead_hours,
         "instant_dispatch_minutes": current.instant_dispatch_minutes,
         "advance_dispatch_start_hours": current.advance_dispatch_start_hours,
@@ -131,6 +134,7 @@ def _update_from(current, **overrides) -> DispatchPolicyUpdate:
         "rm_escalation_hours_no_accept": current.rm_escalation_hours_no_accept,
         "rm_escalation_t24_hours": current.rm_escalation_t24_hours,
         "night_bookings_enabled": current.night_bookings_enabled,
+        "reconfirm_lead_hours": current.reconfirm_lead_hours,
         "reconfirm_quiet_hours_start": current.reconfirm_quiet_hours_start,
         "reconfirm_quiet_hours_end": current.reconfirm_quiet_hours_end,
     }
@@ -184,6 +188,7 @@ async def test_admin_rejects_escalation_lead_lte_fail_hours(session, seed):
     await session.commit()
     current = await fetch_dispatch_policy(session)
     bad = DispatchPolicyView(
+        min_booking_lead_hours=current.min_booking_lead_hours,
         instant_lead_hours=current.instant_lead_hours,
         instant_dispatch_minutes=current.instant_dispatch_minutes,
         advance_dispatch_start_hours=current.advance_dispatch_start_hours,
@@ -201,6 +206,7 @@ async def test_admin_rejects_escalation_lead_lte_fail_hours(session, seed):
         escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
         night_bookings_enabled=current.night_bookings_enabled,
+        reconfirm_lead_hours=current.reconfirm_lead_hours,
         reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
         reconfirm_quiet_hours_end=current.reconfirm_quiet_hours_end,
     )

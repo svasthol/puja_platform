@@ -166,14 +166,14 @@ async def test_rule1_skips_recent_payment(session, seed, uniq):
 
 @pytest.mark.asyncio
 async def test_rule2_approaching_slot_escalation(session, seed, uniq):
-    """Slot within 24h but >3h away → rm_escalated_t24_at set."""
+    """Slot within rm_escalation_t24_hours (6h) but > fail window → rm_escalated_t24_at set."""
     await _require_migration_014(session)
     bid = uniq.id()
 
     await _seed_unaccepted_advance(
         session,
         booking_id=bid,
-        slot_offset_sql="now() + interval '10 hours'",
+        slot_offset_sql="now() + interval '5 hours'",
     )
     await session.commit()
 
@@ -223,7 +223,7 @@ async def test_rm_escalation_idempotent(session, seed, uniq):
     await _seed_unaccepted_advance(
         session,
         booking_id=bid,
-        slot_offset_sql="now() + interval '10 hours'",
+        slot_offset_sql="now() + interval '5 hours'",
     )
     await session.commit()
 
@@ -252,7 +252,7 @@ async def test_notify_rm_dispatch_escalation_sends_sms(session, seed, uniq):
     await _seed_unaccepted_advance(
         session,
         booking_id=bid,
-        slot_offset_sql="now() + interval '10 hours'",
+        slot_offset_sql="now() + interval '5 hours'",
     )
     await session.execute(
         text(
@@ -297,7 +297,7 @@ async def test_rm_escalation_task_enqueues_notifications(session, seed, uniq, mo
     await _seed_unaccepted_advance(
         session,
         booking_id=bid,
-        slot_offset_sql="now() + interval '10 hours'",
+        slot_offset_sql="now() + interval '5 hours'",
     )
     await session.commit()
 

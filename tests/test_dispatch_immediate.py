@@ -60,8 +60,18 @@ def test_instant_deadline_not_slot_minus_three_hours():
     )
     slot = slot_datetime(dt.date(2026, 7, 21), dt.time(12, 0))
     pre_slot = slot - dt.timedelta(minutes=settings.dispatch_buffer_minutes)
-    assert deadline == max(now + dt.timedelta(minutes=30), pre_slot)
+    assert deadline == pre_slot
     assert deadline != slot - dt.timedelta(hours=3)
+
+
+def test_instant_deadline_is_now_when_paid_after_pre_slot():
+    settings = LaunchDispatchSettings()
+    slot_d, slot_t = dt.date(2026, 12, 19), dt.time(19, 0)
+    now = dt.datetime(2026, 12, 19, 18, 55, tzinfo=_TZ)
+    _, deadline = compute_dispatch_windows(
+        slot_d, slot_t, settings, booking_class="instant", now=now
+    )
+    assert deadline == now
 
 
 def test_instant_deadline_extends_until_pre_slot_for_same_day_booking():
