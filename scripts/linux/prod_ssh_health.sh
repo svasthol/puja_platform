@@ -41,7 +41,11 @@ health_curl() {
   curl "${curl_args[@]}" "$url"
 }
 
-for i in $(seq 1 15); do
+max_tries=15
+if [[ "$PATH_SUFFIX" == "/health/workers" ]]; then
+  max_tries=24
+fi
+for i in $(seq 1 "$max_tries"); do
   code="$(health_curl 2>/tmp/mg-health.err || true)"
   if [[ "$code" == "200" ]]; then
     cat "$out"

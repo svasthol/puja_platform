@@ -232,6 +232,14 @@ jobs:
           set -euo pipefail
           cd "${REPO_ROOT}"
           bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_ssh_health.sh "$PROD_APP1_SSH" /health'
+      - name: Wait Celery roles in inspect (app-1 — critical/money/notify)
+        env:
+          REPO_ROOT: ${{ env.PROD_REPO_DIR }}
+          PROD_FLEET_ORCHESTRATOR: "1"
+        run: |
+          set -euo pipefail
+          cd "${REPO_ROOT}"
+          bash scripts/linux/prod_runner_entrypoint.sh bash -c 'bash scripts/linux/prod_wait_celery_roles.sh "$PROD_APP1_SSH"'
       - name: Health Celery readiness (app-1 /health/workers — sweep + worker roles)
         env:
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
