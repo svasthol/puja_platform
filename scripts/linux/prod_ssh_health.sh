@@ -19,7 +19,8 @@ if [[ "\$PATH_SUFFIX" == "/health/workers" ]]; then
     echo "missing \$API_ENV for HEALTH_WORKERS_TOKEN" >&2
     exit 1
   fi
-  token=\$(grep -E '^HEALTH_WORKERS_TOKEN=' "\$API_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+  # api.env is root-readable on prod app nodes; opc SSH uses sudo (same as prod_ssh_celery_health).
+  token=\$(sudo grep -E '^HEALTH_WORKERS_TOKEN=' "\$API_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")
   if [[ -z "\${token}" ]]; then
     echo "HEALTH_WORKERS_TOKEN unset in \$API_ENV" >&2
     exit 1
