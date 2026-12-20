@@ -17,6 +17,7 @@ EffectiveOfferMode = Literal["instant", "advance", "escalated"]
 
 @dataclass(frozen=True)
 class LaunchDispatchSettings:
+    min_booking_lead_hours: int = 12
     instant_lead_hours: int = 4
     instant_dispatch_minutes: int = 30
     advance_dispatch_start_hours: int = 4
@@ -70,6 +71,7 @@ def _bool_setting(raw: Any, default: bool) -> bool:
 
 
 _DISPATCH_SETTING_KEYS = (
+    "min_booking_lead_hours",
     "instant_lead_hours",
     "instant_dispatch_minutes",
     "advance_dispatch_start_hours",
@@ -119,6 +121,7 @@ DISPATCH_PLATFORM_SETTING_KEYS: tuple[str, ...] = _DISPATCH_SETTING_KEYS
 
 def _settings_from_rows(rows: dict[str, Any]) -> LaunchDispatchSettings:
     return LaunchDispatchSettings(
+        min_booking_lead_hours=_int_setting(rows.get("min_booking_lead_hours"), 12),
         instant_lead_hours=_int_setting(rows.get("instant_lead_hours"), 4),
         instant_dispatch_minutes=_int_setting(rows.get("instant_dispatch_minutes"), 30),
         advance_dispatch_start_hours=_int_setting(rows.get("advance_dispatch_start_hours"), 4),
@@ -181,6 +184,19 @@ def slot_datetime(scheduled_date: dt.date, scheduled_time: dt.time) -> dt.dateti
     return dt.datetime.combine(scheduled_date, scheduled_time, tzinfo=_TZ)
 
 
+def booking_scheduled_slot_sql(booking_alias: str = "b") -> str:
+    """Platform-local wall slot as timestamptz (for SQL vs now()).
+
+    scheduled_date + scheduled_time are IST wall fields; naive `+` vs UTC now()
+    on the server mis-gates rebroadcast/exhaust.
+    """
+    tz = get_settings().PLATFORM_TIMEZONE.replace("'", "''")
+    return (
+        f"(({booking_alias}.scheduled_date + {booking_alias}.scheduled_time) "
+        f"AT TIME ZONE '{tz}')"
+    )
+
+
 def compute_dispatch_windows(
     scheduled_date: dt.date,
     scheduled_time: dt.time,
@@ -195,16 +211,11 @@ def compute_dispatch_windows(
     slot = slot_datetime(scheduled_date, scheduled_time)
 
     if booking_class == "instant":
-        slot = slot_datetime(scheduled_date, scheduled_time)
-        burst_end = now_local + dt.timedelta(minutes=settings.instant_dispatch_minutes)
-        # Instant-class bookings can be paid hours before the slot (lead <= instant_lead_hours).
-        # Keep dispatch/rebroadcast alive until the pre-slot buffer, not only the 30-minute burst,
-        # so pujaris who come online later still receive offers (DISPATCH_FLOW §21.6.C intent).
         pre_slot_cutoff = slot - dt.timedelta(minutes=settings.dispatch_buffer_minutes)
-        if pre_slot_cutoff > now_local:
-            deadline = max(burst_end, pre_slot_cutoff)
+        if now_local < pre_slot_cutoff:
+            deadline = pre_slot_cutoff
         else:
-            deadline = burst_end
+            deadline = now_local
         return now_local, deadline
 
     if settings.immediate_dispatch_on_payment:
@@ -286,6 +297,7 @@ def ensure_dispatch_windows(
     if booking_class not in ("instant", "advance"):
         booking_class = "advance"
 
+    slot = slot_datetime(scheduled_date, scheduled_time)
     computed_start, computed_deadline = compute_dispatch_windows(
         scheduled_date,
         scheduled_time,
@@ -324,17 +336,18 @@ def ensure_dispatch_windows(
                     (booking_id,),
                 )
                 urgency_escalated_at = cur.fetchone()[0]
-    elif booking_class == "instant" and computed_deadline > deadline:
-        # Extend instant window when policy allows (e.g. after code fix); never shrink.
-        deadline = computed_deadline
-        cur.execute(
-            """
-            UPDATE booking_dispatch_state
-            SET dispatch_deadline = %s
-            WHERE booking_id = %s
-            """,
-            (deadline, booking_id),
-        )
+    elif booking_class == "instant":
+        pre_slot_cutoff = slot - dt.timedelta(minutes=settings.dispatch_buffer_minutes)
+        if deadline > pre_slot_cutoff:
+            deadline = pre_slot_cutoff
+            cur.execute(
+                """
+                UPDATE booking_dispatch_state
+                SET dispatch_deadline = %s
+                WHERE booking_id = %s
+                """,
+                (deadline, booking_id),
+            )
     return starts_at, deadline, scheduled_date, scheduled_time, booking_class, urgency_escalated_at
 
 
@@ -412,8 +425,9 @@ def _eligibility_core_predicates(settings: LaunchDispatchSettings) -> str:
 
 def _eligibility_predicates(settings: LaunchDispatchSettings) -> str:
     """Dispatch-time filters — core predicates plus slot must still be in the future."""
+    slot_sql = booking_scheduled_slot_sql("b")
     return f"""
-          AND (b.scheduled_date + b.scheduled_time) > now()
+          AND {slot_sql} > now()
         {_eligibility_core_predicates(settings)}
     """
 

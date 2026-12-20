@@ -40,7 +40,13 @@ def test_compute_dispatch_windows_instant_vs_advance():
     assert starts == now
     slot = slot_datetime(instant_date, instant_time)
     pre_slot = slot - dt.timedelta(minutes=settings.dispatch_buffer_minutes)
-    assert deadline == max(now + dt.timedelta(minutes=30), pre_slot)
+    assert deadline == pre_slot
+
+    late_pay = dt.datetime(2026, 7, 21, 12, 30, tzinfo=_TZ)
+    _, late_deadline = compute_dispatch_windows(
+        instant_date, instant_time, settings, booking_class="instant", now=late_pay
+    )
+    assert late_deadline == late_pay
 
     advance_date = dt.date(2026, 7, 25)
     advance_time = dt.time(14, 0)

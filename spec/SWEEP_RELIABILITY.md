@@ -12,8 +12,8 @@ Bookings stayed in `requested` for hours after `dispatch_deadline` passed becaus
 
 | Issue | Impact | Fix |
 |-------|--------|-----|
-| Beat not supervised | Silent scheduler death | Ops: supervise beat (`Restart=always`); monitor `/health` `sweep_stale` |
-| No sweep heartbeat | No alert when sweep stops | Postgres `worker_heartbeats` + `/health` `sweep_age_seconds` |
+| Beat not supervised | Silent scheduler death | Ops: supervise beat (`Restart=always`); monitor **`GET /health/workers`** `sweep_stale` |
+| No sweep heartbeat | No alert when sweep stops | Postgres `worker_heartbeats` + **`/health/workers`** `sweep_age_seconds` |
 | `sweep_lock` un-namespaced, no owner token, TTL 25s | Cross-env lock collision; stolen lock | `APP_ENV:` prefix, owner-token release, TTL 90s |
 | Raw Redis client in sweep (no timeouts) | Half-open socket wedges solo worker | `app/workers/redis_sync.py` shared client |
 | Reconfirmation/monitor exceptions block exhaust | One step failure skips deadline enforcement | Per-step `_safe_step` isolation in `run_sweep` |
@@ -32,7 +32,7 @@ Bookings stayed in `requested` for hours after `dispatch_deadline` passed becaus
    celery -A app.workers.celery_app worker --loglevel=info -Q sweep,dispatch,refund,reconcile,notifications --pool=solo
    ```
 2. **Apply migration 024:** `python scripts/apply_migration_024.py`
-3. **Monitor `/health`:** `sweep_stale: true` or `sweep_age_seconds > 120` → page ops (beat dead or sweep failing).
+3. **Monitor `GET /health/workers` (not the load balancer):** requires header **`X-Health-Token`** matching `HEALTH_WORKERS_TOKEN` in api.env (endpoint **404** when token unset/wrong). `sweep_stale: true` or `sweep_age_seconds > 120` → page ops. **`GET /health`** is **db + redis only** so prod LB does not drop API pods when beat/Celery hiccups.
 4. **Redis:** use stable endpoint (Elastic IP / DNS); prod requires `requirepass` + TLS.
 
 ## Code map
@@ -46,7 +46,8 @@ Bookings stayed in `requested` for hours after `dispatch_deadline` passed becaus
 | `app/services/booking_gate.py` | `SLOT_IN_PAST` gate |
 | `app/services/slot_guard.py` | Accept-time slot guard |
 | `app/services/dispatch_launch.py` | Eligibility slot-in-future |
-| `app/main.py` | `/health` sweep_age + sweep_stale |
+| `app/main.py` | `/health` (LB: db+redis); `/health/workers` sweep + queues + worker roles |
+| `app/services/celery_health.py` | Queue backlog + Celery inspect for worker split |
 | `tests/test_sweep_reliability.py` | Regression tests |
 
 ## Exhaust predicate (canonical)

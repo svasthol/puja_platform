@@ -124,6 +124,13 @@ def main() -> int:
     if settings.APP_ENV in ("staging", "production") and settings.DEBUG:
         warnings.append("DEBUG=true on non-dev environment (OTP may leak dev fields)")
 
+    if settings.APP_ENV in ("staging", "production"):
+        if not (settings.HEALTH_WORKERS_TOKEN or "").strip():
+            errors.append(
+                "HEALTH_WORKERS_TOKEN required for /health/workers monitoring on "
+                f"{settings.APP_ENV} (openssl rand -hex 32)"
+            )
+
     s3_keys = [k for k, _, _ in rows if k.upper().startswith("S3_")]
     access_count = sum(1 for k, _, _ in rows if k.upper() == "S3_ACCESS_KEY")
     if access_count > 1:

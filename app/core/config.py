@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
 
+    # ---- Ops health (not for load balancer) --------------------------------
+    # Empty disables GET /health/workers (404). Set on staging/prod api.env only.
+    HEALTH_WORKERS_TOKEN: str = ""
+
     # ---- SMS / OTP — multi-provider failover --------------------------------
     # Chain: SMS_PROVIDER_ORDER=fast2sms,msg91  (tries left→right on failure)
     SMS_PROVIDER_ORDER: str = "fast2sms,msg91"

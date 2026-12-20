@@ -11,6 +11,7 @@ class AlertType(StrEnum):
     REFUND_STALL = "refund_stall"
     REFUND_FAILED_PERMANENT = "refund_failed_permanent"
     DISPATCH_EXHAUSTED = "dispatch_exhausted"
+    EXHAUST_REFUND_MANUAL_REVIEW = "exhaust_refund_manual_review"
     WEBHOOK_SIGNATURE_INVALID = "webhook_signature_invalid"
     PAYMENT_RECONCILE_RECOVERED = "payment_reconcile_recovered"
 
@@ -65,6 +66,14 @@ _ALERT_SPECS: dict[AlertType, AlertSpec] = {
         component="dispatch",
         subject_type="booking",
         description="dispatch deadline exhausted — failed_no_pujari",
+    ),
+    AlertType.EXHAUST_REFUND_MANUAL_REVIEW: AlertSpec(
+        alert_type=AlertType.EXHAUST_REFUND_MANUAL_REVIEW,
+        severity="error",
+        layer="worker",
+        component="refund",
+        subject_type="booking",
+        description="failed_no_pujari set but auto refund insert failed — manual refund review",
     ),
     AlertType.WEBHOOK_SIGNATURE_INVALID: AlertSpec(
         alert_type=AlertType.WEBHOOK_SIGNATURE_INVALID,

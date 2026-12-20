@@ -1853,7 +1853,7 @@
           "pujari-self"
         ],
         "summary": "Dashboard Summary",
-        "description": "Partner header: today/week realized INR at completion and display rating.",
+        "description": "Header strip: today/week realized INR at completion + display rating.",
         "operationId": "dashboard_summary_v1_me_dashboard_summary_get",
         "responses": {
           "200": {
@@ -7057,7 +7057,7 @@
     "/health": {
       "get": {
         "summary": "Health",
-        "description": "Liveness + DB/Redis readiness (so LBs don't route to a broken pod).",
+        "description": "Load-balancer readiness: PostgreSQL + Redis only (not Celery/sweep).",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -7065,6 +7065,51 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/workers": {
+      "get": {
+        "summary": "Health Workers",
+        "description": "Ops/monitoring: sweep heartbeat, queue backlog, Celery worker roles. Not for LB.",
+        "operationId": "health_workers_health_workers_get",
+        "parameters": [
+          {
+            "name": "X-Health-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Health-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -9331,6 +9376,32 @@
             "type": "integer",
             "title": "Instant Lead Hours"
           },
+          "min_booking_lead_hours": {
+            "type": "integer",
+            "title": "Min Booking Lead Hours"
+          },
+          "support_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Phone"
+          },
+          "support_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Email"
+          },
           "advance_booking_amount": {
             "type": "string",
             "title": "Advance Booking Amount"
@@ -9420,6 +9491,7 @@
         "required": [
           "night_bookings_enabled",
           "instant_lead_hours",
+          "min_booking_lead_hours",
           "advance_booking_amount",
           "booking_fee",
           "booking_fee_label"
@@ -10697,8 +10769,35 @@
         ],
         "title": "DispatchChoice"
       },
+      "DispatchPolicyPreviewResponse": {
+        "properties": {
+          "slot": {
+            "type": "string",
+            "title": "Slot"
+          },
+          "urgent_at": {
+            "type": "string",
+            "title": "Urgent At"
+          },
+          "stops_at": {
+            "type": "string",
+            "title": "Stops At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot",
+          "urgent_at",
+          "stops_at"
+        ],
+        "title": "DispatchPolicyPreviewResponse"
+      },
       "DispatchPolicyResponse": {
         "properties": {
+          "min_booking_lead_hours": {
+            "type": "integer",
+            "title": "Min Booking Lead Hours"
+          },
           "instant_lead_hours": {
             "type": "integer",
             "title": "Instant Lead Hours"
@@ -10767,6 +10866,10 @@
             "type": "boolean",
             "title": "Night Bookings Enabled"
           },
+          "reconfirm_lead_hours": {
+            "type": "integer",
+            "title": "Reconfirm Lead Hours"
+          },
           "reconfirm_quiet_hours_start": {
             "type": "string",
             "pattern": "^([01]?\\d|2[0-3]):[0-5]\\d$",
@@ -10776,6 +10879,9 @@
             "type": "string",
             "pattern": "^([01]?\\d|2[0-3]):[0-5]\\d$",
             "title": "Reconfirm Quiet Hours End"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/DispatchPolicyPreviewResponse"
           },
           "updated_at": {
             "anyOf": [
@@ -10791,6 +10897,7 @@
         },
         "type": "object",
         "required": [
+          "min_booking_lead_hours",
           "instant_lead_hours",
           "instant_dispatch_minutes",
           "advance_dispatch_start_hours",
@@ -10808,14 +10915,22 @@
           "escalated_offer_ttl_seconds",
           "rebroadcast_on_urgency_flip",
           "night_bookings_enabled",
+          "reconfirm_lead_hours",
           "reconfirm_quiet_hours_start",
-          "reconfirm_quiet_hours_end"
+          "reconfirm_quiet_hours_end",
+          "preview"
         ],
         "title": "DispatchPolicyResponse",
         "description": "Launch dispatch + booking-gate keys from platform_settings (migrations 012/014)."
       },
       "DispatchPolicyUpdate": {
         "properties": {
+          "min_booking_lead_hours": {
+            "type": "integer",
+            "maximum": 72.0,
+            "minimum": 2.0,
+            "title": "Min Booking Lead Hours"
+          },
           "instant_lead_hours": {
             "type": "integer",
             "maximum": 48.0,
@@ -10940,6 +11055,12 @@
             "type": "boolean",
             "title": "Night Bookings Enabled"
           },
+          "reconfirm_lead_hours": {
+            "type": "integer",
+            "maximum": 48.0,
+            "minimum": 1.0,
+            "title": "Reconfirm Lead Hours"
+          },
           "reconfirm_quiet_hours_start": {
             "type": "string",
             "pattern": "^([01]?\\d|2[0-3]):[0-5]\\d$",
@@ -10965,6 +11086,7 @@
         },
         "type": "object",
         "required": [
+          "min_booking_lead_hours",
           "instant_lead_hours",
           "instant_dispatch_minutes",
           "advance_dispatch_start_hours",
@@ -10978,6 +11100,7 @@
           "rm_escalation_hours_no_accept",
           "rm_escalation_t24_hours",
           "night_bookings_enabled",
+          "reconfirm_lead_hours",
           "reconfirm_quiet_hours_start",
           "reconfirm_quiet_hours_end"
         ],
@@ -12429,6 +12552,77 @@
         ],
         "title": "PartnerBookingSelfStrip",
         "description": "Same trust fields as customer `pujari` when feature_trust_card_enabled is on."
+      },
+      "PartnerDashboardSummary": {
+        "properties": {
+          "today_inr": {
+            "type": "string",
+            "title": "Today Inr"
+          },
+          "week_inr": {
+            "type": "string",
+            "title": "Week Inr"
+          },
+          "today_jobs": {
+            "type": "integer",
+            "title": "Today Jobs"
+          },
+          "week_jobs": {
+            "type": "integer",
+            "title": "Week Jobs"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "INR"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "settlement_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today_inr",
+          "week_inr",
+          "today_jobs",
+          "week_jobs",
+          "rating_count",
+          "timezone",
+          "as_of"
+        ],
+        "title": "PartnerDashboardSummary"
       },
       "PartnerKycStatusResponse": {
         "properties": {
@@ -14546,77 +14740,6 @@
           "requires_pan_before_continue"
         ],
         "title": "PujariTaxSummary"
-      },
-      "PartnerDashboardSummary": {
-        "properties": {
-          "today_inr": {
-            "type": "string",
-            "title": "Today Inr"
-          },
-          "week_inr": {
-            "type": "string",
-            "title": "Week Inr"
-          },
-          "today_jobs": {
-            "type": "integer",
-            "title": "Today Jobs"
-          },
-          "week_jobs": {
-            "type": "integer",
-            "title": "Week Jobs"
-          },
-          "rating": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rating"
-          },
-          "rating_count": {
-            "type": "integer",
-            "title": "Rating Count"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency",
-            "default": "INR"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          },
-          "as_of": {
-            "type": "string",
-            "format": "date-time",
-            "title": "As Of"
-          },
-          "settlement_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Settlement Note"
-          }
-        },
-        "type": "object",
-        "required": [
-          "today_inr",
-          "week_inr",
-          "today_jobs",
-          "week_jobs",
-          "rating_count",
-          "timezone",
-          "as_of"
-        ],
-        "title": "PartnerDashboardSummary"
       },
       "QuotePaymentOption": {
         "properties": {

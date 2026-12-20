@@ -4,10 +4,11 @@ FastAPI application factory.
 Start locally:
     uvicorn app.main:app --reload --port 8000
 """
+import hmac
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 from sqlalchemy import text
@@ -82,10 +83,8 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        """Liveness + DB/Redis readiness (so LBs don't route to a broken pod)."""
+        """Load-balancer readiness: PostgreSQL + Redis only (not Celery/sweep)."""
         db_ok = redis_ok = False
-        sweep_age_seconds: float | None = None
-        sweep_stale = False
         try:
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
@@ -96,26 +95,7 @@ def create_app() -> FastAPI:
             redis_ok = await redis_ping()
         except Exception as exc:  # noqa: BLE001
             log.error("health_redis_fail", error=str(exc))
-        if db_ok:
-            try:
-                from app.workers.sweep import get_connection
-                from app.workers.sweep_heartbeat import (
-                    SWEEP_STALE_SECONDS,
-                    sweep_age_seconds as read_sweep_age_seconds,
-                )
-
-                sync_conn = get_connection()
-                try:
-                    sweep_age_seconds = read_sweep_age_seconds(sync_conn)
-                    if sweep_age_seconds is not None:
-                        sweep_stale = sweep_age_seconds > SWEEP_STALE_SECONDS
-                except Exception as exc:  # noqa: BLE001
-                    log.debug("health_sweep_heartbeat_unavailable", error=str(exc))
-                finally:
-                    sync_conn.close()
-            except Exception as exc:  # noqa: BLE001
-                log.debug("health_sweep_check_failed", error=str(exc))
-        status = "ok" if (db_ok and redis_ok and not sweep_stale) else "degraded"
+        status = "ok" if (db_ok and redis_ok) else "degraded"
         return ORJSONResponse(
             status_code=200 if status == "ok" else 503,
             content={
@@ -123,10 +103,29 @@ def create_app() -> FastAPI:
                 "db": db_ok,
                 "redis": redis_ok,
                 "env": settings.APP_ENV,
-                "sweep_age_seconds": sweep_age_seconds,
-                "sweep_stale": sweep_stale,
             },
         )
+
+    def _require_health_workers_token(
+        x_health_token: str | None = Header(default=None, alias="X-Health-Token"),
+    ) -> None:
+        expected = (get_settings().HEALTH_WORKERS_TOKEN or "").strip()
+        if not expected:
+            raise HTTPException(status_code=404)
+        provided = (x_health_token or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=404)
+
+    @app.get("/health/workers")
+    async def health_workers(
+        _: None = Depends(_require_health_workers_token),
+    ):
+        """Ops/monitoring: sweep heartbeat, queue backlog, Celery worker roles. Not for LB."""
+        from app.services.celery_health import build_workers_health
+
+        payload = await build_workers_health()
+        status_code = 503 if payload.get("degraded") else 200
+        return ORJSONResponse(status_code=status_code, content=payload)
 
     if settings.METRICS_ENABLED:
 

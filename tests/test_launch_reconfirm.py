@@ -1,6 +1,7 @@
 """P-LAUNCH-RECONFIRM — advance attendance ping + RM escalation (§21.7)."""
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -149,12 +150,132 @@ async def _insert_confirmed_booking(
     return bid
 
 
+def _worker_conn_utc():
+    conn = get_connection()
+    with conn.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
+    return conn
+
+
+@pytest.mark.asyncio
+async def test_reconfirm_ping_waits_until_slot_minus_ping_hours(session, seed, uniq):
+    """Confirmed 10h before slot — no ping until effective slot−8h (launch ping lead)."""
+    import datetime as dt
+    import zoneinfo
+
+    from app.services.reconfirmation import (
+        bookings_needing_ping_sql,
+        effective_ping_at,
+        is_quiet_hours,
+        load_reconfirm_settings,
+        preceding_quiet_start,
+    )
+
+    mig = (
+        Path(__file__).resolve().parents[1] / "spec/db/migration_043.sql"
+    ).read_text(encoding="utf-8")
+    await session.execute(text(mig))
+    await session.execute(
+        text(
+            """
+            UPDATE platform_settings SET value_json = '8'::jsonb
+            WHERE key IN ('reconfirm_lead_hours', 'reconfirm_ping_hours_before_slot')
+            """
+        )
+    )
+    await session.commit()
+
+    await session.execute(
+        text(
+            """
+            UPDATE platform_settings SET value_json = '"03:00"'::jsonb
+            WHERE key = 'reconfirm_quiet_hours_start';
+            UPDATE platform_settings SET value_json = '"03:01"'::jsonb
+            WHERE key = 'reconfirm_quiet_hours_end';
+            """
+        )
+    )
+    await session.commit()
+
+    bid = await _insert_confirmed_booking(
+        session,
+        uniq,
+        slot_offset="10 hours",
+        confirmed_offset="0 hours",
+        pujari_id=PUJARI,
+    )
+
+    conn = _worker_conn_utc()
+    try:
+        with conn.cursor() as cur:
+            settings = load_reconfirm_settings(cur)
+            cur.execute(
+                "SELECT scheduled_date, scheduled_time FROM bookings WHERE id = %s",
+                (bid,),
+            )
+            sched_d, sched_t = cur.fetchone()
+        from app.services.dispatch_launch import slot_datetime
+
+        assert settings.lead_hours == 8
+        assert settings.ping_hours_before_slot == 8
+        slot_local = slot_datetime(sched_d, sched_t)
+        ping_at = effective_ping_at(slot_local, settings)
+
+        pinged = process_reconfirm_pings(conn)
+        assert bid not in pinged
+
+        now_ist = dt.datetime.now(zoneinfo.ZoneInfo("Asia/Kolkata"))
+        assert now_ist < ping_at
+        nominal = slot_local - dt.timedelta(hours=settings.ping_hours_before_slot)
+        if is_quiet_hours(
+            nominal, settings.quiet_hours_start, settings.quiet_hours_end
+        ):
+            assert ping_at == preceding_quiet_start(
+                nominal, settings.quiet_hours_start
+            )
+        else:
+            assert ping_at == nominal
+
+        class _PingDueDatetime(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):  # noqa: ANN001
+                base = ping_at + dt.timedelta(minutes=1)
+                if tz is None:
+                    return base.replace(tzinfo=None)
+                return base.astimezone(tz)
+
+        with conn.cursor() as cur:
+            cur.execute(bookings_needing_ping_sql(settings))
+            candidates = [(str(r[0]), r[1]) for r in cur.fetchall()]
+        ist = zoneinfo.ZoneInfo("Asia/Kolkata")
+
+        due = [
+            b
+            for b, slot in candidates
+            if _PingDueDatetime.now(ist)
+            >= effective_ping_at(
+                slot.astimezone(ist) if slot.tzinfo else slot.replace(tzinfo=ist),
+                settings,
+            )
+        ]
+        assert bid in due
+    finally:
+        conn.close()
+
+    await session.execute(
+        text("UPDATE bookings SET cancelled_at = now() WHERE id = :bid"),
+        {"bid": bid},
+    )
+    await session.commit()
+
+
 @pytest.mark.asyncio
 async def test_reconfirm_ping_sent_for_advance_booking(session, seed, uniq):
     bid = await _insert_confirmed_booking(
         session,
         uniq,
-        slot_offset=_slot_offset_hours(22, uniq),
+        slot_offset=_slot_offset_hours(6, uniq),
         confirmed_offset="-48 hours",
         pujari_id=PUJARI,
     )
@@ -200,7 +321,7 @@ async def test_reconfirm_skips_instant_lead_booking(session, seed, uniq):
     bid = await _insert_confirmed_booking(
         session,
         uniq,
-        slot_offset=_slot_offset_hours(5, uniq),
+        slot_offset=_slot_offset_hours(4, uniq),
         confirmed_offset="-2 hours",
         pujari_id=PUJARI2,
     )

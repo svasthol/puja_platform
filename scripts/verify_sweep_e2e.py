@@ -59,20 +59,57 @@ def check_migration_024(conn) -> None:
             bad("migration_024", "table missing — run scripts/apply_migration_024.py")
 
 
+def _load_health_workers_token() -> str:
+    import os
+
+    token = (os.environ.get("HEALTH_WORKERS_TOKEN") or "").strip()
+    if token:
+        return token
+    api_env = Path("/etc/mana-guruji/api.env")
+    if api_env.is_file():
+        for raw in api_env.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line.startswith("HEALTH_WORKERS_TOKEN="):
+                return line.partition("=")[2].strip().strip('"').strip("'")
+    return ""
+
+
 def check_health_api() -> None:
     try:
         r = httpx.get("http://127.0.0.1:8000/health", timeout=10.0)
-        data = r.json()
+        lb = r.json()
     except Exception as exc:
         bad("health_api", f"unreachable: {exc}")
         return
     if r.status_code != 200:
         bad("health_api", f"status {r.status_code}")
         return
-    if data.get("db") and data.get("redis"):
-        ok("health_api", f"db+redis ok, env={data.get('env')}")
+    if lb.get("db") and lb.get("redis"):
+        ok("health_api", f"db+redis ok, env={lb.get('env')}")
     else:
-        bad("health_api", json.dumps(data))
+        bad("health_api", json.dumps(lb))
+
+    token = _load_health_workers_token()
+    if not token:
+        bad("health_workers_token", "HEALTH_WORKERS_TOKEN missing (env or /etc/mana-guruji/api.env)")
+        return
+    try:
+        r2 = httpx.get(
+            "http://127.0.0.1:8000/health/workers",
+            headers={"X-Health-Token": token},
+            timeout=15.0,
+        )
+        data = r2.json()
+    except Exception as exc:
+        bad("health_workers_api", f"unreachable: {exc}")
+        return
+    if r2.status_code != 200:
+        bad(
+            "health_workers_api",
+            f"status {r2.status_code} degraded={data.get('degraded_reasons')}",
+        )
+        return
+    ok("health_workers_api", f"status ok env={data.get('env')}")
     age = data.get("sweep_age_seconds")
     stale = data.get("sweep_stale")
     if age is not None and stale is False:

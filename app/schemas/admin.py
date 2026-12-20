@@ -71,9 +71,16 @@ class TdsFacilitationUpdate(BaseModel):
     change_reason: str | None = Field(default=None, max_length=300)
 
 
+class DispatchPolicyPreviewResponse(BaseModel):
+    slot: str
+    urgent_at: str
+    stops_at: str
+
+
 class DispatchPolicyResponse(BaseModel):
     """Launch dispatch + booking-gate keys from platform_settings (migrations 012/014)."""
 
+    min_booking_lead_hours: int
     instant_lead_hours: int
     instant_dispatch_minutes: int
     advance_dispatch_start_hours: int
@@ -91,12 +98,15 @@ class DispatchPolicyResponse(BaseModel):
     escalated_offer_ttl_seconds: int
     rebroadcast_on_urgency_flip: bool
     night_bookings_enabled: bool
+    reconfirm_lead_hours: int
     reconfirm_quiet_hours_start: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")
     reconfirm_quiet_hours_end: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")
+    preview: DispatchPolicyPreviewResponse
     updated_at: str | None = None
 
 
 class DispatchPolicyUpdate(BaseModel):
+    min_booking_lead_hours: int = Field(ge=2, le=72)
     instant_lead_hours: int = Field(ge=1, le=48)
     instant_dispatch_minutes: int = Field(ge=5, le=180)
     advance_dispatch_start_hours: int = Field(ge=1, le=48)
@@ -115,6 +125,7 @@ class DispatchPolicyUpdate(BaseModel):
     escalated_offer_ttl_seconds: int | None = Field(default=None, ge=60, le=7200)
     rebroadcast_on_urgency_flip: bool | None = None
     night_bookings_enabled: bool
+    reconfirm_lead_hours: int = Field(ge=1, le=48)
     reconfirm_quiet_hours_start: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")
     reconfirm_quiet_hours_end: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")
     change_reason: str | None = Field(default=None, max_length=300)

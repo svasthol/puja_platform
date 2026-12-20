@@ -240,12 +240,15 @@ async def test_pujari_cancel_endpoint_enqueues_rebroadcast(session, seed, uniq):
             return_value=0,
         ),
     ):
+        from app.db import post_commit
+
         resp = await lifecycle_ep.pujari_cancel(
             uuid.UUID(bid),
             p=principal,
             db=session,
         )
         await session.commit()
+        await post_commit.flush_post_commit(session)
 
     assert resp.status == "requested"
     mock_send.assert_called_once_with(

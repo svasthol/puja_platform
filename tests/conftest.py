@@ -26,9 +26,12 @@ would prove nothing. Run:
 """
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("PGTZ", "UTC")
+
 import asyncio
 import json
-import os
 import re
 import sys
 import uuid

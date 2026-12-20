@@ -17,6 +17,7 @@ from app.core.exceptions import (
     DuplicateBookingSubmit,
     StaleBookingState,
 )
+from app.db import post_commit
 from app.db.engine import AsyncSessionLocal, get_db, get_db_txn
 from app.models.booking import SlotHold
 from app.models.catalog import Puja, PujaAddon
@@ -37,9 +38,10 @@ from app.schemas.common import decode_cursor, encode_cursor
 from app.services import booking_service, cancellation_service, payment_verify_service, razorpay_client
 from app.services.razorpay_client import RazorpayError
 from app.services.booking_gate import (
+    assert_slot_hold_gate,
+    resolve_booking_gate_settings,
     evaluate_booking_gate,
     gate_warning_payload,
-    load_booking_gate_settings,
     night_gate_error_code,
 )
 from app.services.launch_policy import DIRECT_BOOKING_ENABLED, reject_direct_booking
@@ -143,6 +145,8 @@ async def create_slot_hold(
     if payload.pujari_id is not None:
         reject_direct_booking()
     now = dt.datetime.now(dt.UTC)
+    gate_settings = await resolve_booking_gate_settings(db)
+    assert_slot_hold_gate(payload.date, payload.time, gate_settings, now=now)
     hold = SlotHold(
         id=uuid.uuid4(),
         user_id=p.user_id,
@@ -155,14 +159,13 @@ async def create_slot_hold(
     )
     db.add(hold)
     await db.flush()  # ux_slot_holds_active -> 409 via shared handler if taken
-    gate_settings = await load_booking_gate_settings(db)
     gate = evaluate_booking_gate(payload.date, payload.time, gate_settings, now=now)
     warnings: list[GateWarning] = []
     code = night_gate_error_code(
         gate.booking_class, gate.is_night, gate_settings.night_bookings_enabled
     )
     if code is not None:
-        payload_dict = gate_warning_payload(code)
+        payload_dict = gate_warning_payload(code, settings=gate_settings)
         warnings.append(GateWarning(**payload_dict))
     return SlotHoldResponse(
         hold_id=hold.id,
@@ -478,9 +481,9 @@ async def _dispatch_choice_enabled(
     if result.rowcount == 0:
         raise StaleBookingState()
 
-    from app.workers.celery_app import celery_app
-
-    celery_app.send_task(
-        "app.workers.dispatch.broadcast_booking", args=[str(booking_id)]
+    post_commit.enqueue_celery_task(
+        db,
+        task_name="app.workers.dispatch.broadcast_booking",
+        args=[str(booking_id)],
     )
     return {"status": "broadcasting", "booking_id": str(booking_id)}

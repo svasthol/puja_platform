@@ -74,26 +74,43 @@ def get_connection() -> psycopg.Connection:
     )
 
 
+def _rollback_conn(conn: psycopg.Connection | None) -> None:
+    if conn is None:
+        return
+    try:
+        conn.rollback()
+    except Exception:
+        log.exception("sweep_rollback_failed")
+
+
 def _safe_step(name: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T | None:
+    conn = args[0] if args and isinstance(args[0], psycopg.Connection) else None
     try:
         return fn(*args, **kwargs)
     except Exception:
+        _rollback_conn(conn)
         log.exception("sweep_step_failed", step=name)
         return None
 
 
 def _dispatch_window_open_sql() -> str:
     """In-window predicate shared by initial broadcast and rebroadcast scans."""
-    return """
+    from app.services.dispatch_launch import booking_scheduled_slot_sql
+
+    slot_sql = booking_scheduled_slot_sql("b")
+    return f"""
               AND bds.dispatch_deadline IS NOT NULL
               AND bds.dispatch_deadline > now()
-              AND (b.scheduled_date + b.scheduled_time) > now()
+              AND {slot_sql} > now()
     """
 
 
 def _past_dispatch_exhaust_sql() -> str:
     """Bookings that must flip to failed_no_pujari (deadline passed or NULL + past slot)."""
-    return """
+    from app.services.dispatch_launch import booking_scheduled_slot_sql
+
+    slot_sql = booking_scheduled_slot_sql("b")
+    return f"""
             WHERE st.domain = 'booking' AND st.code = 'requested'
               AND b.pujari_id IS NULL
               AND b.cancelled_at IS NULL
@@ -101,7 +118,11 @@ def _past_dispatch_exhaust_sql() -> str:
                   (bds.dispatch_deadline IS NOT NULL AND bds.dispatch_deadline <= now())
                   OR (
                       bds.dispatch_deadline IS NULL
-                      AND (b.scheduled_date + b.scheduled_time) <= now()
+                      AND {slot_sql} <= now()
+                  )
+                  OR (
+                      b.booking_class = 'instant'
+                      AND {slot_sql} <= now()
                   )
               )
     """
@@ -254,6 +275,7 @@ def exhaust_past_dispatch_deadline(conn: psycopg.Connection) -> list[str]:
                 if result.get("status") == "failed_no_pujari":
                     exhausted.append(booking_id)
         except Exception:
+            _rollback_conn(conn)
             log.exception("dispatch_exhaust_failed", booking_id=booking_id)
     if exhausted:
         log.info("dispatch_deadline_exhausted", count=len(exhausted))
@@ -418,10 +440,15 @@ try:
 
         conn = get_connection()
         try:
-            summary = run_sweep(conn, redis_client=r)
+            try:
+                summary = run_sweep(conn, redis_client=r)
+            except Exception:
+                _rollback_conn(conn)
+                raise
             try:
                 record_worker_heartbeat(conn, SWEEP_WORKER_NAME, summary)
             except Exception:
+                _rollback_conn(conn)
                 log.exception("sweep_heartbeat_failed")
             broadcast_task = "app.workers.dispatch.broadcast_booking"
             for booking_id in summary["needs_initial_broadcast"]:
