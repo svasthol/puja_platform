@@ -36,3 +36,24 @@ async def test_build_workers_health_caches_and_single_inspect(monkeypatch):
     assert a["status"] == "ok"
     assert b["status"] == "ok"
     assert a["sweep_age_seconds"] == 5.0
+
+
+@pytest.mark.asyncio
+async def test_build_workers_health_does_not_cache_transient_worker_down(monkeypatch):
+    celery_health.clear_workers_health_cache()
+    inspect_calls = 0
+
+    def _fake_inspect_empty():
+        nonlocal inspect_calls
+        inspect_calls += 1
+        return {}
+
+    monkeypatch.setattr(celery_health, "_inspect_active_queues", _fake_inspect_empty)
+    monkeypatch.setattr(celery_health, "_read_sweep_age_seconds", lambda: 5.0)
+    monkeypatch.setattr(celery_health, "read_queue_backlog", lambda: {q: 0 for q in celery_health.MONITORED_QUEUES})
+
+    await celery_health.build_workers_health()
+    await celery_health.build_workers_health()
+    celery_health.clear_workers_health_cache()
+
+    assert inspect_calls == 2

@@ -68,7 +68,8 @@ def _worker_roles_from_active_queues(active_queues: dict | None) -> dict[str, bo
 
 def _inspect_active_queues() -> dict | None:
     try:
-        insp = celery_app.control.inspect(timeout=2.0)
+        # Prod fleet: several workers across 2 app nodes; 2s was too short post-restart.
+        insp = celery_app.control.inspect(timeout=8.0)
         return insp.active_queues() if insp else None
     except Exception:
         return None
@@ -145,6 +146,11 @@ async def build_workers_health(
         ):
             return deepcopy(_cached_payload)
         payload = await _compute_workers_health(sweep_age_seconds=sweep_age_seconds)
-        _cached_payload = payload
-        _cached_monotonic = now
+        # Do not cache worker-registration lag (common ~30–90s after systemctl restart).
+        transient_worker = any(
+            str(r).startswith("worker_") for r in payload.get("degraded_reasons", [])
+        )
+        if not transient_worker:
+            _cached_payload = payload
+            _cached_monotonic = now
         return deepcopy(payload)

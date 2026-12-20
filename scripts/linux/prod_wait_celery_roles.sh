@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Wait until Celery inspect sees critical/money/notify queue consumers (prod deploy).
+set -euo pipefail
+
+TARGET="${1:?opc@app-private-ip}"
+SSH_OPTS="${PROD_SSH_OPTS:--o BatchMode=yes -o StrictHostKeyChecking=accept-new}"
+VENV_PY="${PROD_VENV_PY:-/opt/mana-guruji/venv/bin/python}"
+REPO_ROOT="${PROD_REPO_DIR:-/opt/mana-guruji/src/puja_platform}"
+MAX_ATTEMPTS="${PROD_CELERY_INSPECT_WAIT_ATTEMPTS:-36}"
+SLEEP_SEC="${PROD_CELERY_INSPECT_WAIT_SLEEP:-5}"
+
+# shellcheck disable=SC2086
+ssh ${SSH_OPTS} "$TARGET" bash -s "$VENV_PY" "$REPO_ROOT" "$MAX_ATTEMPTS" "$SLEEP_SEC" <<'REMOTE'
+set -euo pipefail
+VENV_PY="$1"
+REPO_ROOT="$2"
+MAX_ATTEMPTS="$3"
+SLEEP_SEC="$4"
+API_ENV=/etc/mana-guruji/api.env
+EMIT="${REPO_ROOT}/scripts/linux/emit_api_env_exports.py"
+cd "$REPO_ROOT"
+export PYTHONPATH="$REPO_ROOT"
+
+if [[ ! -x "$VENV_PY" ]] || [[ ! -f "$EMIT" ]]; then
+  echo "missing venv or emit_api_env_exports.py" >&2
+  exit 1
+fi
+
+set -a
+# shellcheck disable=SC1090
+source <(sudo "$VENV_PY" "$EMIT" "$API_ENV")
+set +a
+
+for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+  if "$VENV_PY" - <<'PY'
+import sys
+from app.services.celery_health import _inspect_active_queues, _worker_roles_from_active_queues
+
+roles = _worker_roles_from_active_queues(_inspect_active_queues())
+need = ("critical", "money", "notify")
+ok = all(roles[r] for r in need)
+print("CELERY_ROLES", roles, "ok=", ok)
+sys.exit(0 if ok else 1)
+PY
+  then
+    echo "CELERY_ROLES_OK attempt=${attempt}"
+    exit 0
+  fi
+  sleep "$SLEEP_SEC"
+done
+echo "CELERY_ROLES_TIMEOUT after ${MAX_ATTEMPTS} attempts" >&2
+exit 1
+REMOTE
+
+echo "[prod_wait_celery_roles] OK ${TARGET}"
