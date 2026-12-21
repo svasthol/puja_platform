@@ -108,3 +108,48 @@ def test_fleet_split_worker_roles_from_nodenames_when_active_queues_empty(monkey
     )
     roles = celery_health.fleet_split_worker_roles()
     assert roles == {"critical": True, "money": True, "notify": True}
+
+
+def test_assess_split_worker_fleet_deploy_two_node_fleet(monkeypatch):
+    class _Insp:
+        def ping(self):
+            return {
+                f"{role}@app-{i}": {"ok": "pong"}
+                for role in ("critical", "money", "notify")
+                for i in (1, 2)
+            }
+
+        def active_queues(self):
+            return {}
+
+    monkeypatch.setattr(
+        celery_health.celery_app.control,
+        "inspect",
+        lambda timeout=8.0: _Insp(),
+    )
+    report = celery_health.assess_split_worker_fleet_deploy(min_fleet_workers=6)
+    assert report["ready"] is True
+    assert len(report["dests"]) == 6
+
+
+def test_assess_split_worker_fleet_deploy_rejects_legacy(monkeypatch):
+    class _Insp:
+        def ping(self):
+            return {
+                "celery@app-1": {"ok": "pong"},
+                "critical@app-1": {"ok": "pong"},
+                "money@app-1": {"ok": "pong"},
+                "notify@app-1": {"ok": "pong"},
+            }
+
+        def active_queues(self):
+            return {}
+
+    monkeypatch.setattr(
+        celery_health.celery_app.control,
+        "inspect",
+        lambda timeout=8.0: _Insp(),
+    )
+    report = celery_health.assess_split_worker_fleet_deploy(min_fleet_workers=3)
+    assert report["ready"] is False
+    assert "legacy_nodenames=" in report["reasons"][0]
