@@ -30,6 +30,10 @@ for u in mana-guruji-api \
     exit 1
   fi
 done
+if [[ -f /etc/systemd/system/mana-guruji-celery-worker.service ]]; then
+  sudo systemctl disable --now mana-guruji-celery-worker 2>/dev/null || true
+  echo "install_systemd (prod): disabled legacy mana-guruji-celery-worker (use split critical/money/notify)."
+fi
 echo "install_systemd (prod): API + 3 Celery workers enabled and started (verified active)."
 echo "Beat: enable/start on ONE host only (default app-1): sudo systemctl enable --now mana-guruji-celery-beat"
 echo "Admin: after admin.env exists: ./deploy/production/install_admin.sh"

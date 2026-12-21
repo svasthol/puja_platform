@@ -185,7 +185,50 @@ assert_systemd_active() {
   return 0
 }
 
+sync_celery_systemd_units() {
+  # celery_only pulls git but used to skip copying units — stale ExecStart leaves all
+  # workers as default nodename celery@<host> (DuplicateNodenameWarning, broken role inspect).
+  local src="${REPO_ROOT}/deploy/systemd"
+  local copied=0 u
+  for u in mana-guruji-celery-worker-critical mana-guruji-celery-worker-money mana-guruji-celery-worker-notify mana-guruji-celery-beat; do
+    if [[ -f "${src}/${u}.service" ]]; then
+      if [[ ! -f "/etc/systemd/system/${u}.service" ]] \
+        || ! sudo cmp -s "${src}/${u}.service" "/etc/systemd/system/${u}.service"; then
+        sudo cp "${src}/${u}.service" "/etc/systemd/system/${u}.service"
+        copied=1
+        log "Synced ${u}.service from repo"
+      fi
+    fi
+  done
+  if [[ "$copied" == "1" ]]; then
+    sudo systemctl daemon-reload
+  fi
+}
+
+disable_legacy_celery_when_split_installed() {
+  local split=0 u
+  for u in mana-guruji-celery-worker-critical mana-guruji-celery-worker-money mana-guruji-celery-worker-notify; do
+    if systemd_unit_installed "$u"; then
+      split=1
+      break
+    fi
+  done
+  if [[ "$split" != "1" ]] || ! systemd_unit_installed mana-guruji-celery-worker; then
+    return 0
+  fi
+  if sudo systemctl is-active --quiet mana-guruji-celery-worker 2>/dev/null; then
+    log "Stopping legacy mana-guruji-celery-worker (split workers are SSOT; avoids celery@ duplicate inspect)"
+    sudo systemctl stop mana-guruji-celery-worker || true
+  fi
+  if sudo systemctl is-enabled --quiet mana-guruji-celery-worker 2>/dev/null; then
+    sudo systemctl disable mana-guruji-celery-worker || true
+    log "Disabled legacy mana-guruji-celery-worker unit"
+  fi
+}
+
 restart_celery() {
+  sync_celery_systemd_units
+  disable_legacy_celery_when_split_installed
   local restarted=0
   local units=()
   for u in mana-guruji-celery-worker-critical mana-guruji-celery-worker-money mana-guruji-celery-worker-notify; do
