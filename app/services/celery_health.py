@@ -73,42 +73,92 @@ def is_split_worker_nodename(nodename: str) -> bool:
     return any(nodename.startswith(p) for p in _SPLIT_WORKER_NODENAME_PREFIXES)
 
 
-def discover_split_worker_destinations(*, timeout: float = _INSPECT_TIMEOUT_S) -> list[str]:
-    """Nodenames for split workers only — excludes legacy ``celery@<host>`` duplicates."""
+def _roles_from_split_nodenames(nodenames: list[str]) -> dict[str, bool]:
+    """Split workers use ``critical@``, ``money@``, ``notify@`` — nodename implies role."""
+    roles = {role: False for role in _WORKER_ROLES}
+    for nodename in nodenames:
+        for role in roles:
+            if nodename.startswith(f"{role}@"):
+                roles[role] = True
+    return roles
+
+
+def _merge_split_worker_roles(
+    dests: list[str], active: dict | None
+) -> dict[str, bool]:
+    from_queues = _worker_roles_from_active_queues(active)
+    from_nodenames = _roles_from_split_nodenames(dests)
+    return {role: from_queues[role] or from_nodenames[role] for role in _WORKER_ROLES}
+
+
+def split_worker_fleet_snapshot(
+    *, timeout: float = _INSPECT_TIMEOUT_S
+) -> tuple[list[str], dict | None, list[str]]:
+    """One inspect round-trip: ping + active_queues, filtered to split nodenames."""
     try:
         insp = celery_app.control.inspect(timeout=timeout)
         if not insp:
-            return []
+            return [], None, []
         ping = insp.ping() or {}
-        return sorted(n for n in ping if is_split_worker_nodename(n))
+        dests = sorted(n for n in ping if is_split_worker_nodename(n))
+        legacy = sorted(n for n in ping if n.startswith("celery@"))
+        raw = insp.active_queues() or {}
+        filtered = {k: v for k, v in raw.items() if is_split_worker_nodename(k)}
+        return dests, filtered if filtered else None, legacy
     except Exception:
-        return []
+        return [], None, []
+
+
+def discover_split_worker_destinations(*, timeout: float = _INSPECT_TIMEOUT_S) -> list[str]:
+    """Nodenames for split workers only — excludes legacy ``celery@<host>`` duplicates."""
+    dests, _, _ = split_worker_fleet_snapshot(timeout=timeout)
+    return dests
 
 
 def inspect_split_worker_active_queues(*, timeout: float = _INSPECT_TIMEOUT_S) -> dict | None:
-    """active_queues for split workers; avoids DuplicateNodenameWarning from legacy workers."""
-    try:
-        insp = celery_app.control.inspect(timeout=timeout)
-        if not insp:
-            return None
-        dests = discover_split_worker_destinations(timeout=timeout)
-        if dests:
-            return insp.active_queues(destination=dests)
-        return insp.active_queues()
-    except Exception:
-        return None
+    """active_queues for split workers; filters fleet inspect (no ``destination=`` — unreliable)."""
+    _, active, _ = split_worker_fleet_snapshot(timeout=timeout)
+    return active
 
 
 def fleet_split_worker_roles(*, timeout: float = _INSPECT_TIMEOUT_S) -> dict[str, bool]:
     """Union roles across fleet split workers (critical/money/notify anywhere)."""
-    return _worker_roles_from_active_queues(
-        inspect_split_worker_active_queues(timeout=timeout)
-    )
+    dests, active, _ = split_worker_fleet_snapshot(timeout=timeout)
+    return _merge_split_worker_roles(dests, active)
+
+
+def assess_split_worker_fleet_deploy(
+    *,
+    timeout: float = _INSPECT_TIMEOUT_S,
+    min_fleet_workers: int | None = None,
+) -> dict[str, Any]:
+    """Prod deploy gate: split topology, no legacy ``celery@``, optional 2-node fleet size."""
+    dests, active, legacy = split_worker_fleet_snapshot(timeout=timeout)
+    roles = _merge_split_worker_roles(dests, active)
+    reasons: list[str] = []
+    if legacy:
+        reasons.append(f"legacy_nodenames={legacy}")
+    for role, alive in roles.items():
+        if not alive:
+            reasons.append(f"role_{role}_missing")
+    if min_fleet_workers is not None and len(dests) < min_fleet_workers:
+        reasons.append(f"fleet_workers={len(dests)} expected>={min_fleet_workers}")
+    return {
+        "ready": not reasons,
+        "dests": dests,
+        "roles": roles,
+        "legacy_nodenames": legacy,
+        "reasons": reasons,
+        "active_queues_seen": bool(active),
+    }
 
 
 def fleet_split_worker_roles_ok(*, timeout: float = _INSPECT_TIMEOUT_S) -> bool:
-    roles = fleet_split_worker_roles(timeout=timeout)
-    return all(roles[r] for r in _WORKER_ROLES)
+    dests, active, legacy = split_worker_fleet_snapshot(timeout=timeout)
+    if legacy:
+        return False
+    roles = _merge_split_worker_roles(dests, active)
+    return all(roles.values())
 
 
 def _inspect_active_queues() -> dict | None:
@@ -135,8 +185,9 @@ async def _compute_workers_health(*, sweep_age_seconds: float | None) -> dict[st
     sweep_stale = (
         sweep_age_seconds is None or sweep_age_seconds > SWEEP_STALE_SECONDS
     )
-    active_queues = await to_thread.run_sync(_inspect_active_queues)
-    role_alive = _worker_roles_from_active_queues(active_queues)
+    role_alive = await to_thread.run_sync(
+        lambda: fleet_split_worker_roles(timeout=_INSPECT_TIMEOUT_S)
+    )
     backlog = await to_thread.run_sync(read_queue_backlog)
 
     workers = {

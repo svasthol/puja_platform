@@ -236,6 +236,7 @@ jobs:
         env:
           REPO_ROOT: ${{ env.PROD_REPO_DIR }}
           PROD_FLEET_ORCHESTRATOR: "1"
+          PROD_PEER_REQUIRED: ${{ inputs.skip_peer && '0' || '1' }}
         run: |
           set -euo pipefail
           cd "${REPO_ROOT}"
