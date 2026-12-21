@@ -22,6 +22,9 @@ _WORKER_ROLES: dict[str, frozenset[str]] = {
     "money": frozenset({"refund", "reconcile"}),
     "notify": frozenset({"notifications"}),
 }
+# Prod split systemd units: -n critical@%h | money@%h | notify@%h (PR3 / #83).
+_SPLIT_WORKER_NODENAME_PREFIXES = ("critical@", "money@", "notify@")
+_INSPECT_TIMEOUT_S = 8.0
 
 _cache_lock = asyncio.Lock()
 _cached_monotonic: float = 0.0
@@ -66,13 +69,50 @@ def _worker_roles_from_active_queues(active_queues: dict | None) -> dict[str, bo
     return roles
 
 
-def _inspect_active_queues() -> dict | None:
+def is_split_worker_nodename(nodename: str) -> bool:
+    return any(nodename.startswith(p) for p in _SPLIT_WORKER_NODENAME_PREFIXES)
+
+
+def discover_split_worker_destinations(*, timeout: float = _INSPECT_TIMEOUT_S) -> list[str]:
+    """Nodenames for split workers only — excludes legacy ``celery@<host>`` duplicates."""
     try:
-        # Prod fleet: several workers across 2 app nodes; 2s was too short post-restart.
-        insp = celery_app.control.inspect(timeout=8.0)
-        return insp.active_queues() if insp else None
+        insp = celery_app.control.inspect(timeout=timeout)
+        if not insp:
+            return []
+        ping = insp.ping() or {}
+        return sorted(n for n in ping if is_split_worker_nodename(n))
+    except Exception:
+        return []
+
+
+def inspect_split_worker_active_queues(*, timeout: float = _INSPECT_TIMEOUT_S) -> dict | None:
+    """active_queues for split workers; avoids DuplicateNodenameWarning from legacy workers."""
+    try:
+        insp = celery_app.control.inspect(timeout=timeout)
+        if not insp:
+            return None
+        dests = discover_split_worker_destinations(timeout=timeout)
+        if dests:
+            return insp.active_queues(destination=dests)
+        return insp.active_queues()
     except Exception:
         return None
+
+
+def fleet_split_worker_roles(*, timeout: float = _INSPECT_TIMEOUT_S) -> dict[str, bool]:
+    """Union roles across fleet split workers (critical/money/notify anywhere)."""
+    return _worker_roles_from_active_queues(
+        inspect_split_worker_active_queues(timeout=timeout)
+    )
+
+
+def fleet_split_worker_roles_ok(*, timeout: float = _INSPECT_TIMEOUT_S) -> bool:
+    roles = fleet_split_worker_roles(timeout=timeout)
+    return all(roles[r] for r in _WORKER_ROLES)
+
+
+def _inspect_active_queues() -> dict | None:
+    return inspect_split_worker_active_queues(timeout=_INSPECT_TIMEOUT_S)
 
 
 def _read_sweep_age_seconds() -> float | None:

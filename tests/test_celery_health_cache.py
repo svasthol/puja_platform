@@ -57,3 +57,25 @@ async def test_build_workers_health_does_not_cache_transient_worker_down(monkeyp
     celery_health.clear_workers_health_cache()
 
     assert inspect_calls == 2
+
+
+def test_discover_split_worker_destinations_filters_legacy(monkeypatch):
+    class _Insp:
+        def ping(self):
+            return {
+                "celery@app-1": {"ok": "pong"},
+                "critical@app-1": {"ok": "pong"},
+                "money@app-2": {"ok": "pong"},
+                "notify@app-2": {"ok": "pong"},
+            }
+
+    monkeypatch.setattr(
+        celery_health.celery_app.control,
+        "inspect",
+        lambda timeout=8.0: _Insp(),
+    )
+    assert celery_health.discover_split_worker_destinations() == [
+        "critical@app-1",
+        "money@app-2",
+        "notify@app-2",
+    ]

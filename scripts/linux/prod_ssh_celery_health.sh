@@ -24,6 +24,12 @@ for u in "${WORKERS[@]}"; do
   fi
   echo "CELERY_HEALTH_OK: ${u}"
 done
+if [[ -f /etc/systemd/system/mana-guruji-celery-worker.service ]] \
+  && sudo systemctl is-active --quiet mana-guruji-celery-worker 2>/dev/null; then
+  echo "CELERY_HEALTH_FAIL: legacy mana-guruji-celery-worker is active alongside split workers (duplicate celery@ inspect)"
+  sudo systemctl status mana-guruji-celery-worker --no-pager || true
+  exit 1
+fi
 if [[ "$EXPECT_BEAT" == "1" ]]; then
   if ! sudo systemctl is-active --quiet mana-guruji-celery-beat; then
     echo "CELERY_HEALTH_FAIL: mana-guruji-celery-beat not active (required on app-1)"

@@ -34,12 +34,18 @@ set +a
 for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
   if "$VENV_PY" - <<'PY'
 import sys
-from app.services.celery_health import _inspect_active_queues, _worker_roles_from_active_queues
+from app.services.celery_health import (
+    discover_split_worker_destinations,
+    fleet_split_worker_roles,
+)
 
-roles = _worker_roles_from_active_queues(_inspect_active_queues())
+dests = discover_split_worker_destinations()
+roles = fleet_split_worker_roles()
 need = ("critical", "money", "notify")
 ok = all(roles[r] for r in need)
-print("CELERY_ROLES", roles, "ok=", ok)
+print("CELERY_DESTS", dests, "roles", roles, "ok=", ok, flush=True)
+if not ok and not dests:
+    print("CELERY_HINT: no split workers in ping — stop legacy mana-guruji-celery-worker on app nodes", flush=True)
 sys.exit(0 if ok else 1)
 PY
   then
