@@ -14,12 +14,12 @@ async def test_build_workers_health_caches_and_single_inspect(monkeypatch):
     celery_health.clear_workers_health_cache()
     inspect_calls = 0
 
-    def _fake_inspect():
+    def _fake_roles_ok(**_kwargs):
         nonlocal inspect_calls
         inspect_calls += 1
-        return {"w1@host": [{"name": "sweep"}, {"name": "dispatch"}, {"name": "refund"}, {"name": "reconcile"}, {"name": "notifications"}]}
+        return {"critical": True, "money": True, "notify": True}
 
-    monkeypatch.setattr(celery_health, "_inspect_active_queues", _fake_inspect)
+    monkeypatch.setattr(celery_health, "fleet_split_worker_roles", _fake_roles_ok)
     monkeypatch.setattr(celery_health, "_read_sweep_age_seconds", lambda: 5.0)
     monkeypatch.setattr(celery_health, "read_queue_backlog", lambda: {q: 0 for q in celery_health.MONITORED_QUEUES})
 
@@ -43,12 +43,12 @@ async def test_build_workers_health_does_not_cache_transient_worker_down(monkeyp
     celery_health.clear_workers_health_cache()
     inspect_calls = 0
 
-    def _fake_inspect_empty():
+    def _fake_roles_down(**_kwargs):
         nonlocal inspect_calls
         inspect_calls += 1
-        return {}
+        return {"critical": False, "money": False, "notify": False}
 
-    monkeypatch.setattr(celery_health, "_inspect_active_queues", _fake_inspect_empty)
+    monkeypatch.setattr(celery_health, "fleet_split_worker_roles", _fake_roles_down)
     monkeypatch.setattr(celery_health, "_read_sweep_age_seconds", lambda: 5.0)
     monkeypatch.setattr(celery_health, "read_queue_backlog", lambda: {q: 0 for q in celery_health.MONITORED_QUEUES})
 
@@ -69,6 +69,9 @@ def test_discover_split_worker_destinations_filters_legacy(monkeypatch):
                 "notify@app-2": {"ok": "pong"},
             }
 
+        def active_queues(self):
+            return {}
+
     monkeypatch.setattr(
         celery_health.celery_app.control,
         "inspect",
@@ -79,3 +82,29 @@ def test_discover_split_worker_destinations_filters_legacy(monkeypatch):
         "money@app-2",
         "notify@app-2",
     ]
+
+
+def test_fleet_split_worker_roles_from_nodenames_when_active_queues_empty(monkeypatch):
+    """Prod deploy: ping sees split workers but active_queues(destination=…) was empty (#92)."""
+
+    class _Insp:
+        def ping(self):
+            return {
+                "critical@app-1": {"ok": "pong"},
+                "critical@app-2": {"ok": "pong"},
+                "money@app-1": {"ok": "pong"},
+                "money@app-2": {"ok": "pong"},
+                "notify@app-1": {"ok": "pong"},
+                "notify@app-2": {"ok": "pong"},
+            }
+
+        def active_queues(self):
+            return {}
+
+    monkeypatch.setattr(
+        celery_health.celery_app.control,
+        "inspect",
+        lambda timeout=8.0: _Insp(),
+    )
+    roles = celery_health.fleet_split_worker_roles()
+    assert roles == {"critical": True, "money": True, "notify": True}
