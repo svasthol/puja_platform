@@ -45,7 +45,25 @@ need = ("critical", "money", "notify")
 ok = all(roles[r] for r in need)
 print("CELERY_DESTS", dests, "roles", roles, "ok=", ok, flush=True)
 if not ok and not dests:
-    print("CELERY_HINT: no split workers in ping — stop legacy mana-guruji-celery-worker on app nodes", flush=True)
+    from app.workers.celery_app import celery_app
+
+    try:
+        insp = celery_app.control.inspect(timeout=8.0)
+        ping = (insp.ping() if insp else None) or {}
+    except Exception:
+        ping = {}
+    legacy = sorted(k for k in ping if k.startswith("celery@"))
+    if legacy:
+        print(
+            "CELERY_HINT: workers still register as",
+            legacy,
+            "— /etc/systemd/system/mana-guruji-celery-worker-*.service missing -n critical|money|notify; "
+            "re-run full/celery deploy (syncs units) or: sudo cp deploy/systemd/mana-guruji-celery-worker-*.service /etc/systemd/system/ "
+            "&& sudo systemctl daemon-reload && restart split workers on both app nodes",
+            flush=True,
+        )
+    else:
+        print("CELERY_HINT: no split workers in ping — check broker env and worker units on app nodes", flush=True)
 sys.exit(0 if ok else 1)
 PY
   then
