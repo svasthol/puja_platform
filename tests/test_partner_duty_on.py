@@ -17,13 +17,18 @@ from app.services.dispatch_launch import (
     LaunchDispatchSettings,
     _settings_from_rows,
     dispatch_live_candidates,
+    effective_offer_mode,
+    launch_eligibility_sql,
+    load_dispatch_settings,
 )
 from app.workers.dispatch import broadcast_booking, expand_booking
+from app.workers.sweep import get_connection
 from tests.test_inbox_cap import (
     ADDRESS,
     CUSTOMER,
     PUJA,
     _clear_presence,
+    _clear_pujari_live_offers,
     _ensure_pujari_dispatch_ready,
     _reset_dispatch_presence_state,
     _unique_slot_time,
@@ -187,6 +192,106 @@ async def _insert_advance_booking(session, uniq, *, escalated: bool = False) -> 
     )
     await session.commit()
     return bid
+
+
+async def _scrub_pujari_dispatch_leaks(session, pujari_id: str) -> None:
+    """Drop leftover offers/bookings that can exclude a pujari from launch_eligibility_sql."""
+    await _clear_pujari_live_offers(session, pujari_id)
+    await session.execute(
+        text(
+            """
+            UPDATE bookings SET cancelled_at = now(), updated_at = now()
+            WHERE cancelled_at IS NULL
+              AND (
+                pujari_id = :pid
+                OR intended_pujari_id = :pid
+                OR id IN (
+                    SELECT booking_id FROM booking_assignments WHERE pujari_id = :pid
+                )
+              )
+            """
+        ),
+        {"pid": pujari_id},
+    )
+    await session.commit()
+
+
+def _duty_expand_diagnostic(
+    booking_id: str,
+    pujari_id: str,
+    *,
+    redis_client,
+    expand_result: dict,
+) -> str:
+    """Sync snapshot mirroring expand_booking eligibility + presence (for flake proofs)."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            settings = load_dispatch_settings(cur)
+            cur.execute(
+                """
+                SELECT b.booking_class::text, bds.urgency_escalated_at
+                FROM bookings b
+                JOIN booking_dispatch_state bds ON bds.booking_id = b.id
+                WHERE b.id = %s
+                """,
+                (booking_id,),
+            )
+            row = cur.fetchone()
+            booking_class = row[0] if row else None
+            urgency_escalated_at = row[1] if row else None
+            offer_mode = effective_offer_mode(booking_class, urgency_escalated_at)
+
+            cur.execute(launch_eligibility_sql(settings), (booking_id,))
+            candidates = [str(r[0]) for r in cur.fetchall()]
+
+            cur.execute(
+                """
+                SELECT duty_on, duty_last_seen_at,
+                       (SELECT count(*) FROM booking_assignments ba
+                        WHERE ba.pujari_id = pujaris.id
+                          AND ba.responded_at IS NULL AND ba.expires_at > now())
+                FROM pujaris WHERE id = %s
+                """,
+                (pujari_id,),
+            )
+            duty_on, duty_seen, live_offer_count = cur.fetchone()
+
+            live, live_via_duty, redis_live = dispatch_live_candidates(
+                cur, redis_client, candidates, settings, offer_mode
+            )
+    finally:
+        conn.close()
+
+    return (
+        f"expand_result={expand_result!r}; "
+        f"eligible_candidate_count={len(candidates)}; "
+        f"target_in_candidates={pujari_id in candidates}; "
+        f"offer_mode={offer_mode}; "
+        f"advance_duty_union_enabled={settings.advance_duty_union_enabled}; "
+        f"target_duty_on={duty_on}; target_duty_last_seen_at={duty_seen}; "
+        f"target_live_open_offers={live_offer_count}; "
+        f"live_presence_count={len(live)}; live_via_duty_on={live_via_duty}; "
+        f"redis_live_count={len(redis_live)}"
+    )
+
+
+def _assert_escalated_expand_via_duty(
+    booking_id: str,
+    pujari_id: str,
+    *,
+    redis_client,
+) -> None:
+    result = expand_booking(booking_id, "test_escalated_duty")
+    if result.get("offers", 0) >= 1:
+        return
+    diag = _duty_expand_diagnostic(
+        booking_id, pujari_id, redis_client=redis_client, expand_result=result
+    )
+    pytest.fail(
+        "escalated expand expected an offer via duty_on; "
+        f"{diag}"
+    )
 
 
 def test_advance_duty_union_enabled_parsing():
@@ -359,16 +464,27 @@ async def test_advance_offer_via_duty_without_redis(session, seed, uniq):
 
 
 @pytest.mark.asyncio
-async def test_escalated_expand_via_duty_without_redis(session, seed, uniq):
+async def test_escalated_expand_via_duty_without_redis(
+    session, seed, uniq, _patch_sync_redis
+):
     await _reset_dispatch_presence_state(session)
-    p1, _ = await _ensure_pujari_dispatch_ready(session)
+    _p1, p2 = await _ensure_pujari_dispatch_ready(session)
+    await _scrub_pujari_dispatch_leaks(session, p2)
     await _enable_duty_union(session)
-    await _set_pujari_duty(session, p1, on=True)
-    _clear_presence(p1)
+    await _set_pujari_duty(session, p2, on=True)
+    _clear_presence(p2)
 
     bid = await _insert_advance_booking(session, uniq, escalated=True)
-    result = expand_booking(bid, "test_escalated_duty")
-    assert result.get("offers", 0) >= 1
+    try:
+        _assert_escalated_expand_via_duty(bid, p2, redis_client=_patch_sync_redis)
+    finally:
+        await session.execute(
+            text(
+                "UPDATE pujaris SET duty_on = false, duty_last_seen_at = NULL WHERE id = :pid"
+            ),
+            {"pid": p2},
+        )
+        await session.commit()
 
 
 @pytest.mark.asyncio
@@ -433,6 +549,9 @@ async def test_instant_booking_ignores_duty_without_redis(session, seed, uniq):
 async def test_stale_duty_excluded(session, seed, uniq):
     await _reset_dispatch_presence_state(session)
     p1, _ = await _ensure_pujari_dispatch_ready(session)
+    await session.execute(
+        text("UPDATE pujaris SET duty_on = false, duty_last_seen_at = NULL")
+    )
     await _enable_duty_union(session)
     await _set_pujari_duty(session, p1, on=True, seen_hours_ago=7)
     _clear_presence(p1)
