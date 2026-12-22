@@ -490,8 +490,16 @@ def _dispatch_view_from_update(
             if payload.rebroadcast_on_urgency_flip is not None
             else current.rebroadcast_on_urgency_flip
         ),
-        advance_duty_stale_hours=payload.advance_duty_stale_hours,
-        advance_duty_union_enabled=payload.advance_duty_union_enabled,
+        advance_duty_stale_hours=(
+            payload.advance_duty_stale_hours
+            if payload.advance_duty_stale_hours is not None
+            else current.advance_duty_stale_hours
+        ),
+        advance_duty_union_enabled=(
+            payload.advance_duty_union_enabled
+            if payload.advance_duty_union_enabled is not None
+            else current.advance_duty_union_enabled
+        ),
         night_bookings_enabled=payload.night_bookings_enabled,
         reconfirm_lead_hours=payload.reconfirm_lead_hours,
         reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,

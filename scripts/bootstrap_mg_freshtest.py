@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -32,8 +33,20 @@ def _urls() -> tuple[str, str, str]:
     return f"{prefix}/postgres", f"{prefix}/{DB_NAME}", base
 
 
+def _assert_local_host(url: str) -> None:
+    host = (urlparse(url).hostname or "").lower()
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            f"refusing bootstrap: DATABASE_URL host must be localhost or 127.0.0.1, got {host!r}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
+
 def main() -> int:
-    admin, target, _ = _urls()
+    _, target, base = _urls()
+    _assert_local_host(base)
+    admin = f"{base.rsplit('/', 1)[0]}/postgres"
     with psycopg.connect(admin, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(

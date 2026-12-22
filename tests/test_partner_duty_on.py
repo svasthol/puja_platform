@@ -85,6 +85,22 @@ async def _migration_044_applied(session):
     await session.commit()
 
 
+@pytest.fixture(autouse=True)
+async def _high_advance_inbox_cap(session):
+    """Avoid inbox-cap flakes when rerunning the module on one DB."""
+    await session.execute(
+        text(
+            """
+            INSERT INTO platform_settings (key, value_json, updated_at)
+            VALUES ('max_live_advance_offers_per_pujari', '1000'::jsonb, now())
+            ON CONFLICT (key) DO UPDATE
+            SET value_json = '1000'::jsonb, updated_at = now()
+            """
+        )
+    )
+    await session.commit()
+
+
 def _principal(uid: uuid.UUID | None = None) -> Principal:
     return Principal(
         user_id=uid or uuid.UUID(PUJARI_USER),
@@ -200,6 +216,54 @@ def test_dispatch_live_candidates_union_off_no_db_query():
     assert extra == 0
     assert len(live) == 1
     cur.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_throttles_duty_last_seen_within_five_minutes(session, seed):
+    pid = (
+        await session.execute(
+            text("SELECT id FROM pujaris WHERE user_id = :u"),
+            {"u": PUJARI_USER},
+        )
+    ).scalar_one()
+    await session.execute(
+        text(
+            "UPDATE pujaris SET duty_on = false, duty_last_seen_at = NULL WHERE id = :pid"
+        ),
+        {"pid": str(pid)},
+    )
+    await session.commit()
+
+    hb_patches = (
+        patch(
+            "app.api.v1.endpoints.pujaris.assert_fy_pan_gate_allowed",
+            new_callable=AsyncMock,
+        ),
+        patch("app.api.v1.endpoints.pujaris.redis_get", new_callable=AsyncMock, return_value=b"1"),
+        patch("app.api.v1.endpoints.pujaris.redis_set", new_callable=AsyncMock),
+        patch("app.api.v1.endpoints.pujaris.post_commit.enqueue_celery_task"),
+    )
+    with hb_patches[0], hb_patches[1], hb_patches[2], hb_patches[3]:
+        await heartbeat(body=Heartbeat(), p=_principal(), db=session)
+    await session.commit()
+    seen1 = (
+        await session.execute(
+            text("SELECT duty_last_seen_at FROM pujaris WHERE id = :pid"),
+            {"pid": str(pid)},
+        )
+    ).scalar_one()
+    assert seen1 is not None
+
+    with hb_patches[0], hb_patches[1], hb_patches[2], hb_patches[3]:
+        await heartbeat(body=Heartbeat(), p=_principal(), db=session)
+    await session.commit()
+    seen2 = (
+        await session.execute(
+            text("SELECT duty_last_seen_at FROM pujaris WHERE id = :pid"),
+            {"pid": str(pid)},
+        )
+    ).scalar_one()
+    assert seen2 == seen1
 
 
 @pytest.mark.asyncio

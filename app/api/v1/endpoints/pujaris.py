@@ -33,23 +33,24 @@ from app.services.pujari_fy_pan_gate import assert_fy_pan_gate_allowed
 
 async def _set_duty_off(db: AsyncSession, pujari_id: uuid.UUID) -> None:
     await db.execute(
-        text("UPDATE pujaris SET duty_on = false WHERE id = :pid"),
+        text(
+            "UPDATE pujaris SET duty_on = false WHERE id = :pid AND duty_on = true"
+        ),
         {"pid": str(pujari_id)},
     )
 
 
 async def _set_duty_on_success(db: AsyncSession, pujari_id: uuid.UUID) -> None:
     await db.execute(
-        text("UPDATE pujaris SET duty_on = true WHERE id = :pid"),
-        {"pid": str(pujari_id)},
-    )
-    await db.execute(
         text(
             """
-            UPDATE pujaris SET duty_last_seen_at = now()
+            UPDATE pujaris
+            SET duty_on = true,
+                duty_last_seen_at = now()
             WHERE id = :pid
               AND (
-                duty_last_seen_at IS NULL
+                duty_on = false
+                OR duty_last_seen_at IS NULL
                 OR duty_last_seen_at < now() - interval '5 minutes'
               )
             """

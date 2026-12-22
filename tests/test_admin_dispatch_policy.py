@@ -171,6 +171,73 @@ def _update_from(current, **overrides) -> DispatchPolicyUpdate:
     return DispatchPolicyUpdate(**fields)
 
 
+def _update_omit_advance_duty(current, **overrides) -> DispatchPolicyUpdate:
+    """Payload without advance duty keys (older admin clients)."""
+    fields = {
+        "min_booking_lead_hours": current.min_booking_lead_hours,
+        "instant_lead_hours": current.instant_lead_hours,
+        "instant_dispatch_minutes": current.instant_dispatch_minutes,
+        "advance_dispatch_start_hours": current.advance_dispatch_start_hours,
+        "advance_dispatch_fail_hours": current.advance_dispatch_fail_hours,
+        "reoffer_cooldown_minutes": current.reoffer_cooldown_minutes,
+        "dispatch_buffer_minutes": current.dispatch_buffer_minutes,
+        "immediate_dispatch_on_payment": current.immediate_dispatch_on_payment,
+        "instant_offer_ttl_seconds": current.instant_offer_ttl_seconds,
+        "advance_offer_ttl_hours": current.advance_offer_ttl_hours,
+        "max_live_advance_offers_per_pujari": current.max_live_advance_offers_per_pujari,
+        "rm_escalation_hours_no_accept": current.rm_escalation_hours_no_accept,
+        "rm_escalation_t24_hours": current.rm_escalation_t24_hours,
+        "max_offer_rounds": current.max_offer_rounds,
+        "urgency_escalation_lead_hours": current.urgency_escalation_lead_hours,
+        "escalated_offer_ttl_seconds": current.escalated_offer_ttl_seconds,
+        "rebroadcast_on_urgency_flip": current.rebroadcast_on_urgency_flip,
+        "night_bookings_enabled": current.night_bookings_enabled,
+        "reconfirm_lead_hours": current.reconfirm_lead_hours,
+        "reconfirm_quiet_hours_start": current.reconfirm_quiet_hours_start,
+        "reconfirm_quiet_hours_end": current.reconfirm_quiet_hours_end,
+        "change_reason": "omission probe",
+    }
+    fields.update(overrides)
+    return DispatchPolicyUpdate(**fields)
+
+
+@pytest.mark.asyncio
+async def test_admin_omission_keeps_advance_duty_settings(session, seed):
+    actor = await _mk_admin(session)
+    await session.commit()
+    current = await admin_ep.get_dispatch_policy(_admin(actor), session)
+    stamped = await admin_ep.set_dispatch_policy(
+        _update_from(
+            current,
+            advance_duty_stale_hours=12,
+            advance_duty_union_enabled=True,
+            change_reason="stamp advance duty",
+        ),
+        _FakeRequest(),
+        _admin(actor),
+        session,
+    )
+    await session.commit()
+    assert stamped.advance_duty_stale_hours == 12
+    assert stamped.advance_duty_union_enabled is True
+
+    kept = await admin_ep.set_dispatch_policy(
+        _update_omit_advance_duty(
+            stamped,
+            dispatch_buffer_minutes=current.dispatch_buffer_minutes,
+        ),
+        _FakeRequest(),
+        _admin(actor),
+        session,
+    )
+    await session.commit()
+    assert kept.advance_duty_stale_hours == 12
+    assert kept.advance_duty_union_enabled is True
+    launch = await load_dispatch_settings_async(session)
+    assert launch.advance_duty_stale_hours == 12
+    assert launch.advance_duty_union_enabled is True
+
+
 @pytest.mark.asyncio
 async def test_admin_sets_max_offer_rounds_and_omission_keeps_it(session, seed):
     actor = await _mk_admin(session)
