@@ -1,6 +1,7 @@
 """Partner duty_on — heartbeat, logout, dispatch union (Phase 0)."""
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -39,6 +40,7 @@ _MIGRATION_044 = (
 ).read_text(encoding="utf-8")
 
 PUJARI_USER = "bbbbbbbb-0000-0000-0000-000000000001"
+ADVANCE_BOOKING_DURATION_MIN = 90
 
 
 class _FakeSyncRedis:
@@ -154,9 +156,81 @@ async def _set_pujari_duty(session, pujari_id: str, *, on: bool, seen_hours_ago:
     await session.commit()
 
 
-async def _insert_advance_booking(session, uniq, *, escalated: bool = False) -> str:
+def _time_to_minutes(t: dt.time) -> int:
+    return t.hour * 60 + t.minute
+
+
+def _minutes_to_time_str(total: int) -> str:
+    hours, minutes = divmod(total, 60)
+    return f"{hours:02d}:{minutes:02d}:00"
+
+
+async def _advance_slot_in_pujari_availability(
+    session,
+    pujari_id: str,
+    uniq,
+    *,
+    duration_minutes: int = ADVANCE_BOOKING_DURATION_MIN,
+) -> tuple[str, str]:
+    """Pick a far-future date/time inside real ``pujari_availability`` (no DB writes)."""
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT day_of_week, start_time, end_time
+                FROM pujari_availability
+                WHERE pujari_id = :pid
+                ORDER BY day_of_week, start_time
+                """
+            ),
+            {"pid": pujari_id},
+        )
+    ).all()
+    windows: list[tuple[int, int, int]] = []
+    for dow, start_t, end_t in rows:
+        start_m = _time_to_minutes(start_t)
+        end_m = _time_to_minutes(end_t)
+        if end_m - start_m >= duration_minutes:
+            windows.append((int(dow), start_m, end_m))
+    if not windows:
+        pytest.fail(f"pujari {pujari_id} has no availability window for {duration_minutes} min")
+
+    uniq_hex = uniq.id().replace("-", "")
+    window = windows[int(uniq_hex[:4], 16) % len(windows)]
+    dow, start_m, end_m = window
+    max_start = end_m - duration_minutes
+    offset = int(uniq_hex[4:8], 16) % (max_start - start_m + 1)
+    slot_time = _minutes_to_time_str(start_m + offset)
+
+    base = dt.date.fromisoformat(uniq.date)
+    slot_date: str | None = None
+    for delta in range(14):
+        candidate = base + dt.timedelta(days=delta)
+        if candidate.isoweekday() - 1 == dow:
+            slot_date = candidate.isoformat()
+            break
+    if slot_date is None:
+        pytest.fail(f"no date near {uniq.date} for availability day_of_week={dow}")
+    return slot_date, slot_time
+
+
+async def _insert_advance_booking(
+    session,
+    uniq,
+    *,
+    escalated: bool = False,
+    pujari_id: str | None = None,
+    slot: tuple[str, str] | None = None,
+) -> str:
     bid = uniq.id()
-    slot_time = _unique_slot_time(uniq)
+    if slot is not None:
+        slot_date, slot_time = slot
+    elif pujari_id is not None:
+        slot_date, slot_time = await _advance_slot_in_pujari_availability(
+            session, pujari_id, uniq
+        )
+    else:
+        slot_date, slot_time = uniq.date, _unique_slot_time(uniq)
     await session.execute(
         text(
             """
@@ -174,7 +248,14 @@ async def _insert_advance_booking(session, uniq, *, escalated: bool = False) -> 
             )
             """
         ),
-        {"bid": bid, "uid": CUSTOMER, "puja": PUJA, "addr": ADDRESS, "d": uniq.date, "t": slot_time},
+        {
+            "bid": bid,
+            "uid": CUSTOMER,
+            "puja": PUJA,
+            "addr": ADDRESS,
+            "d": slot_date,
+            "t": slot_time,
+        },
     )
     esc = "now()" if escalated else "NULL"
     await session.execute(
@@ -454,12 +535,13 @@ async def test_go_offline_clears_duty_on(session, seed):
 async def test_advance_offer_via_duty_without_redis(session, seed, uniq):
     await _reset_dispatch_presence_state(session)
     p1, _ = await _ensure_pujari_dispatch_ready(session)
-    await _scrub_pujari_dispatch_leaks(session, p1, slot_date=uniq.date)
+    slot = await _advance_slot_in_pujari_availability(session, p1, uniq)
+    await _scrub_pujari_dispatch_leaks(session, p1, slot_date=slot[0])
     await _enable_duty_union(session)
     await _set_pujari_duty(session, p1, on=True)
     _clear_presence(p1)
 
-    bid = await _insert_advance_booking(session, uniq)
+    bid = await _insert_advance_booking(session, uniq, pujari_id=p1, slot=slot)
     result = broadcast_booking(bid)
     assert result.get("offers", 0) >= 1
     row = (
@@ -482,12 +564,15 @@ async def test_escalated_expand_via_duty_without_redis(
 ):
     await _reset_dispatch_presence_state(session)
     _p1, p2 = await _ensure_pujari_dispatch_ready(session)
-    await _scrub_pujari_dispatch_leaks(session, p2, slot_date=uniq.date)
+    slot = await _advance_slot_in_pujari_availability(session, p2, uniq)
+    await _scrub_pujari_dispatch_leaks(session, p2, slot_date=slot[0])
     await _enable_duty_union(session)
     await _set_pujari_duty(session, p2, on=True)
     _clear_presence(p2)
 
-    bid = await _insert_advance_booking(session, uniq, escalated=True)
+    bid = await _insert_advance_booking(
+        session, uniq, escalated=True, pujari_id=p2, slot=slot
+    )
     try:
         _assert_escalated_expand_via_duty(bid, p2, redis_client=_patch_sync_redis)
     finally:
@@ -569,7 +654,8 @@ async def test_stale_duty_excluded(session, seed, uniq):
     await _set_pujari_duty(session, p1, on=True, seen_hours_ago=7)
     _clear_presence(p1)
 
-    bid = await _insert_advance_booking(session, uniq)
+    slot = await _advance_slot_in_pujari_availability(session, p1, uniq)
+    bid = await _insert_advance_booking(session, uniq, pujari_id=p1, slot=slot)
     result = broadcast_booking(bid)
     assert result.get("offers", 0) == 0
 
@@ -590,6 +676,7 @@ async def test_union_disabled_behaves_like_redis_only(session, seed, uniq):
     await _set_pujari_duty(session, p1, on=True)
     _clear_presence(p1)
 
-    bid = await _insert_advance_booking(session, uniq)
+    slot = await _advance_slot_in_pujari_availability(session, p1, uniq)
+    bid = await _insert_advance_booking(session, uniq, pujari_id=p1, slot=slot)
     result = broadcast_booking(bid)
     assert result.get("offers", 0) == 0
