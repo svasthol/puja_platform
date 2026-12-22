@@ -35,6 +35,8 @@ class LaunchDispatchSettings:
     urgency_escalation_lead_hours: int = 4
     escalated_offer_ttl_seconds: int = 900
     rebroadcast_on_urgency_flip: bool = True
+    advance_duty_stale_hours: int = 6
+    advance_duty_union_enabled: bool = False
 
 
 def _int_setting(raw: Any, default: int) -> int:
@@ -88,6 +90,8 @@ _DISPATCH_SETTING_KEYS = (
     "urgency_escalation_lead_hours",
     "escalated_offer_ttl_seconds",
     "rebroadcast_on_urgency_flip",
+    "advance_duty_stale_hours",
+    "advance_duty_union_enabled",
 )
 
 
@@ -149,6 +153,10 @@ def _settings_from_rows(rows: dict[str, Any]) -> LaunchDispatchSettings:
         ),
         rebroadcast_on_urgency_flip=_bool_setting(
             rows.get("rebroadcast_on_urgency_flip"), True
+        ),
+        advance_duty_stale_hours=_int_setting(rows.get("advance_duty_stale_hours"), 6),
+        advance_duty_union_enabled=_bool_setting(
+            rows.get("advance_duty_union_enabled"), False
         ),
     )
 
@@ -480,3 +488,48 @@ def launch_eligibility_slot_sql(settings: LaunchDispatchSettings) -> str:
         WHERE TRUE
         {_eligibility_core_predicates(settings)}
     """
+
+
+def dispatch_live_candidates(
+    cur,
+    redis_client,
+    candidates: list,
+    settings: LaunchDispatchSettings,
+    offer_mode: EffectiveOfferMode,
+) -> tuple[list, int, list]:
+    """Presence filter for dispatch offer insert.
+
+    Returns ``(live, live_via_duty_on, redis_live)``. When the duty union is off or
+    ``offer_mode`` is ``instant``, ``live`` equals ``redis_live`` and no duty DB query runs.
+  """
+    if not candidates:
+        return [], 0, []
+    from app.core.redis_keys import presence_redis_key
+
+    keys = [presence_redis_key(c) for c in candidates]
+    vals = redis_client.mget(keys)
+    redis_live = [c for c, v in zip(candidates, vals) if v is not None]
+    if offer_mode == "instant" or not settings.advance_duty_union_enabled:
+        return redis_live, 0, redis_live
+
+    cand_uuids = [str(c) for c in candidates]
+    redis_ids = {str(c) for c in redis_live}
+    cur.execute(
+        """
+        SELECT id::text FROM pujaris
+        WHERE id = ANY(%s::uuid[])
+          AND duty_on = true
+          AND duty_last_seen_at IS NOT NULL
+          AND duty_last_seen_at > now() - make_interval(hours => %s)
+        """,
+        (cand_uuids, settings.advance_duty_stale_hours),
+    )
+    duty_ids = {row[0] for row in cur.fetchall()}
+    live = list(redis_live)
+    duty_extra = 0
+    for candidate in candidates:
+        cid = str(candidate)
+        if cid in duty_ids and cid not in redis_ids:
+            live.append(candidate)
+            duty_extra += 1
+    return live, duty_extra, redis_live

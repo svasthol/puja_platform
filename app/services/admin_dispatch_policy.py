@@ -61,6 +61,8 @@ class DispatchPolicyView:
   urgency_escalation_lead_hours: int
   escalated_offer_ttl_seconds: int
   rebroadcast_on_urgency_flip: bool
+  advance_duty_stale_hours: int
+  advance_duty_union_enabled: bool
   night_bookings_enabled: bool
   reconfirm_lead_hours: int
   reconfirm_ping_hours_before_slot: int
@@ -176,10 +178,20 @@ def _validate_policy(view: DispatchPolicyView) -> None:
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "reconfirm_ping_hours_before_slot: must be less than or equal to reconfirm_lead_hours.",
         )
+    if not 1 <= view.advance_duty_stale_hours <= 48:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "advance_duty_stale_hours: must be between 1 and 48.",
+        )
 
 
 def _dispatch_json_value(key: str, view: DispatchPolicyView) -> Any:
-    if key == "immediate_dispatch_on_payment" or key == "night_bookings_enabled":
+    if key in (
+        "immediate_dispatch_on_payment",
+        "night_bookings_enabled",
+        "rebroadcast_on_urgency_flip",
+        "advance_duty_union_enabled",
+    ):
         return getattr(view, key)
     if key in ("reconfirm_quiet_hours_start", "reconfirm_quiet_hours_end"):
         return getattr(view, key)
@@ -232,6 +244,8 @@ async def fetch_dispatch_policy(db: AsyncSession) -> DispatchPolicyView:
         urgency_escalation_lead_hours=launch.urgency_escalation_lead_hours,
         escalated_offer_ttl_seconds=launch.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=launch.rebroadcast_on_urgency_flip,
+        advance_duty_stale_hours=launch.advance_duty_stale_hours,
+        advance_duty_union_enabled=launch.advance_duty_union_enabled,
         night_bookings_enabled=_bool_setting(by_key.get("night_bookings_enabled"), False),
         reconfirm_lead_hours=_int_setting(by_key.get("reconfirm_lead_hours"), 24),
         reconfirm_ping_hours_before_slot=_int_setting(

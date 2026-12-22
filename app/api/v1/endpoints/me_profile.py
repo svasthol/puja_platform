@@ -26,6 +26,7 @@ router = APIRouter(prefix="/me", tags=["profile"])
 
 class PartnerMeBlock(BaseModel):
     pujari_id: uuid.UUID
+    duty_on: bool = False
     display_name: str
     header_subtitle: str = ""
     public_name: str | None = None
@@ -185,7 +186,7 @@ async def get_me(
         await db.execute(
             text(
                 """
-                SELECT p.id, p.public_name, p.public_name_pending, p.verification_status,
+                SELECT p.id, p.duty_on, p.public_name, p.public_name_pending, p.verification_status,
                        u.full_name
                 FROM pujaris p
                 JOIN users u ON u.id = p.user_id
@@ -211,6 +212,7 @@ async def get_me(
 
     partner = PartnerMeBlock(
         pujari_id=row["id"],
+        duty_on=bool(row["duty_on"]),
         display_name=display,
         header_subtitle=subtitle,
         public_name=public_name,

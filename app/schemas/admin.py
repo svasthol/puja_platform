@@ -97,6 +97,8 @@ class DispatchPolicyResponse(BaseModel):
     urgency_escalation_lead_hours: int
     escalated_offer_ttl_seconds: int
     rebroadcast_on_urgency_flip: bool
+    advance_duty_stale_hours: int
+    advance_duty_union_enabled: bool
     night_bookings_enabled: bool
     reconfirm_lead_hours: int
     reconfirm_quiet_hours_start: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")
@@ -124,6 +126,8 @@ class DispatchPolicyUpdate(BaseModel):
     urgency_escalation_lead_hours: int | None = Field(default=None, ge=1, le=48)
     escalated_offer_ttl_seconds: int | None = Field(default=None, ge=60, le=7200)
     rebroadcast_on_urgency_flip: bool | None = None
+    advance_duty_stale_hours: int = Field(ge=1, le=48)
+    advance_duty_union_enabled: bool
     night_bookings_enabled: bool
     reconfirm_lead_hours: int = Field(ge=1, le=48)
     reconfirm_quiet_hours_start: str = Field(pattern=r"^([01]?\d|2[0-3]):[0-5]\d$")

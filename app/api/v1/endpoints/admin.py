@@ -438,6 +438,8 @@ def _dispatch_policy_response(view: DispatchPolicyView) -> DispatchPolicyRespons
         urgency_escalation_lead_hours=view.urgency_escalation_lead_hours,
         escalated_offer_ttl_seconds=view.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=view.rebroadcast_on_urgency_flip,
+        advance_duty_stale_hours=view.advance_duty_stale_hours,
+        advance_duty_union_enabled=view.advance_duty_union_enabled,
         night_bookings_enabled=view.night_bookings_enabled,
         reconfirm_lead_hours=view.reconfirm_lead_hours,
         reconfirm_quiet_hours_start=view.reconfirm_quiet_hours_start,
@@ -488,6 +490,8 @@ def _dispatch_view_from_update(
             if payload.rebroadcast_on_urgency_flip is not None
             else current.rebroadcast_on_urgency_flip
         ),
+        advance_duty_stale_hours=payload.advance_duty_stale_hours,
+        advance_duty_union_enabled=payload.advance_duty_union_enabled,
         night_bookings_enabled=payload.night_bookings_enabled,
         reconfirm_lead_hours=payload.reconfirm_lead_hours,
         reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
