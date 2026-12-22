@@ -24,6 +24,7 @@ from app.services.dispatch_launch import (
     effective_offer_mode,
     ensure_dispatch_windows,
     filter_candidates_inbox_cap,
+    dispatch_live_candidates,
     launch_eligibility_sql,
     load_dispatch_settings,
     load_quiet_hours,
@@ -36,7 +37,7 @@ from app.services.escalated_delivery import (
 )
 from app.workers.celery_app import celery_app
 from app.core.redis_keys import presence_redis_key
-from app.workers.redis_sync import get_sync_redis, namespaced_key, new_lock_token, release_lock
+from app.workers.redis_sync import namespaced_key, new_lock_token, release_lock
 from app.workers.sweep import get_connection
 
 log = structlog.get_logger("dispatch")
@@ -317,12 +318,14 @@ def _dispatch_round(booking_id: str, *, fresh: bool = False) -> dict:
                 )
 
             live = []
+            live_via_duty_on = 0
+            redis_live: list = []
             if candidates:
-                keys = [presence_redis_key(c) for c in candidates]
-                vals = r.mget(keys)
-                live = [c for c, v in zip(candidates, vals) if v is not None]
+                live, live_via_duty_on, redis_live = dispatch_live_candidates(
+                    cur, r, candidates, settings, offer_mode
+                )
 
-            if not live and candidates:
+            if not redis_live and candidates:
                 cur.execute("SELECT id FROM pujaris WHERE is_online = true")
                 online_ids = [str(row[0]) for row in cur.fetchall()]
                 cand_set = {str(c) for c in candidates}
@@ -424,6 +427,7 @@ def _dispatch_round(booking_id: str, *, fresh: bool = False) -> dict:
                 offers=inserted,
                 candidates=len(candidates),
                 live=len(live),
+                live_via_duty_on=live_via_duty_on,
                 fresh=fresh,
                 inbox_capped=inbox_capped,
             )
@@ -647,9 +651,9 @@ def _expand_booking_impl(
             else:
                 inbox_capped = 0
 
-            keys = [presence_redis_key(c) for c in candidates]
-            vals = r.mget(keys)
-            live = [c for c, v in zip(candidates, vals) if v is not None]
+            live, live_via_duty_on, _redis_live = dispatch_live_candidates(
+                cur, r, candidates, settings, offer_mode
+            )
             if not live:
                 return {"skipped": "no_live_presence", "reason": reason}
 
@@ -671,6 +675,7 @@ def _expand_booking_impl(
                 booking_id=booking_id,
                 reason=reason,
                 new_offers=inserted,
+                live_via_duty_on=live_via_duty_on,
                 inbox_capped=inbox_capped,
             )
             if inserted:

@@ -31,12 +31,16 @@ def _support(uid: uuid.UUID) -> Principal:
 _MIGRATION_043 = (
     Path(__file__).resolve().parents[1] / "spec/db/migration_043.sql"
 ).read_text(encoding="utf-8")
+_MIGRATION_044 = (
+    Path(__file__).resolve().parents[1] / "spec/db/migration_044.sql"
+).read_text(encoding="utf-8")
 
 
 @pytest.fixture(autouse=True)
 async def _launch_reconfirm_db_posture(session):
     """Idempotent migration 043 so reconfirm_ping_hours_before_slot <= reconfirm_lead_hours."""
     await session.execute(text(_MIGRATION_043))
+    await session.execute(text(_MIGRATION_044))
     await session.commit()
 
 
@@ -101,6 +105,12 @@ async def test_admin_updates_immediate_dispatch(session, seed):
             max_live_advance_offers_per_pujari=current.max_live_advance_offers_per_pujari,
             rm_escalation_hours_no_accept=current.rm_escalation_hours_no_accept,
             rm_escalation_t24_hours=current.rm_escalation_t24_hours,
+            max_offer_rounds=current.max_offer_rounds,
+            urgency_escalation_lead_hours=current.urgency_escalation_lead_hours,
+            escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
+            rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
+            advance_duty_stale_hours=current.advance_duty_stale_hours,
+            advance_duty_union_enabled=current.advance_duty_union_enabled,
             night_bookings_enabled=current.night_bookings_enabled,
             reconfirm_lead_hours=current.reconfirm_lead_hours,
             reconfirm_quiet_hours_start=current.reconfirm_quiet_hours_start,
@@ -146,6 +156,12 @@ def _update_from(current, **overrides) -> DispatchPolicyUpdate:
         "max_live_advance_offers_per_pujari": current.max_live_advance_offers_per_pujari,
         "rm_escalation_hours_no_accept": current.rm_escalation_hours_no_accept,
         "rm_escalation_t24_hours": current.rm_escalation_t24_hours,
+        "max_offer_rounds": current.max_offer_rounds,
+        "urgency_escalation_lead_hours": current.urgency_escalation_lead_hours,
+        "escalated_offer_ttl_seconds": current.escalated_offer_ttl_seconds,
+        "rebroadcast_on_urgency_flip": current.rebroadcast_on_urgency_flip,
+        "advance_duty_stale_hours": current.advance_duty_stale_hours,
+        "advance_duty_union_enabled": current.advance_duty_union_enabled,
         "night_bookings_enabled": current.night_bookings_enabled,
         "reconfirm_lead_hours": current.reconfirm_lead_hours,
         "reconfirm_quiet_hours_start": current.reconfirm_quiet_hours_start,
@@ -153,6 +169,73 @@ def _update_from(current, **overrides) -> DispatchPolicyUpdate:
     }
     fields.update(overrides)
     return DispatchPolicyUpdate(**fields)
+
+
+def _update_omit_advance_duty(current, **overrides) -> DispatchPolicyUpdate:
+    """Payload without advance duty keys (older admin clients)."""
+    fields = {
+        "min_booking_lead_hours": current.min_booking_lead_hours,
+        "instant_lead_hours": current.instant_lead_hours,
+        "instant_dispatch_minutes": current.instant_dispatch_minutes,
+        "advance_dispatch_start_hours": current.advance_dispatch_start_hours,
+        "advance_dispatch_fail_hours": current.advance_dispatch_fail_hours,
+        "reoffer_cooldown_minutes": current.reoffer_cooldown_minutes,
+        "dispatch_buffer_minutes": current.dispatch_buffer_minutes,
+        "immediate_dispatch_on_payment": current.immediate_dispatch_on_payment,
+        "instant_offer_ttl_seconds": current.instant_offer_ttl_seconds,
+        "advance_offer_ttl_hours": current.advance_offer_ttl_hours,
+        "max_live_advance_offers_per_pujari": current.max_live_advance_offers_per_pujari,
+        "rm_escalation_hours_no_accept": current.rm_escalation_hours_no_accept,
+        "rm_escalation_t24_hours": current.rm_escalation_t24_hours,
+        "max_offer_rounds": current.max_offer_rounds,
+        "urgency_escalation_lead_hours": current.urgency_escalation_lead_hours,
+        "escalated_offer_ttl_seconds": current.escalated_offer_ttl_seconds,
+        "rebroadcast_on_urgency_flip": current.rebroadcast_on_urgency_flip,
+        "night_bookings_enabled": current.night_bookings_enabled,
+        "reconfirm_lead_hours": current.reconfirm_lead_hours,
+        "reconfirm_quiet_hours_start": current.reconfirm_quiet_hours_start,
+        "reconfirm_quiet_hours_end": current.reconfirm_quiet_hours_end,
+        "change_reason": "omission probe",
+    }
+    fields.update(overrides)
+    return DispatchPolicyUpdate(**fields)
+
+
+@pytest.mark.asyncio
+async def test_admin_omission_keeps_advance_duty_settings(session, seed):
+    actor = await _mk_admin(session)
+    await session.commit()
+    current = await admin_ep.get_dispatch_policy(_admin(actor), session)
+    stamped = await admin_ep.set_dispatch_policy(
+        _update_from(
+            current,
+            advance_duty_stale_hours=12,
+            advance_duty_union_enabled=True,
+            change_reason="stamp advance duty",
+        ),
+        _FakeRequest(),
+        _admin(actor),
+        session,
+    )
+    await session.commit()
+    assert stamped.advance_duty_stale_hours == 12
+    assert stamped.advance_duty_union_enabled is True
+
+    kept = await admin_ep.set_dispatch_policy(
+        _update_omit_advance_duty(
+            stamped,
+            dispatch_buffer_minutes=current.dispatch_buffer_minutes,
+        ),
+        _FakeRequest(),
+        _admin(actor),
+        session,
+    )
+    await session.commit()
+    assert kept.advance_duty_stale_hours == 12
+    assert kept.advance_duty_union_enabled is True
+    launch = await load_dispatch_settings_async(session)
+    assert launch.advance_duty_stale_hours == 12
+    assert launch.advance_duty_union_enabled is True
 
 
 @pytest.mark.asyncio
@@ -218,6 +301,8 @@ async def test_admin_rejects_escalation_lead_lte_fail_hours(session, seed):
         urgency_escalation_lead_hours=current.advance_dispatch_fail_hours,
         escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
+        advance_duty_stale_hours=current.advance_duty_stale_hours,
+        advance_duty_union_enabled=current.advance_duty_union_enabled,
         night_bookings_enabled=current.night_bookings_enabled,
         reconfirm_lead_hours=current.reconfirm_lead_hours,
         reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,
@@ -258,6 +343,8 @@ async def test_admin_rejects_reconfirm_ping_after_lead(session, seed):
         urgency_escalation_lead_hours=current.urgency_escalation_lead_hours,
         escalated_offer_ttl_seconds=current.escalated_offer_ttl_seconds,
         rebroadcast_on_urgency_flip=current.rebroadcast_on_urgency_flip,
+        advance_duty_stale_hours=current.advance_duty_stale_hours,
+        advance_duty_union_enabled=current.advance_duty_union_enabled,
         night_bookings_enabled=current.night_bookings_enabled,
         reconfirm_lead_hours=6,
         reconfirm_ping_hours_before_slot=current.reconfirm_ping_hours_before_slot,

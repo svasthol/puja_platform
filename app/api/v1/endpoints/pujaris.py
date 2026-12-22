@@ -6,6 +6,7 @@ import uuid
 import zoneinfo
 
 from fastapi import APIRouter, Depends, HTTPException, status as http
+from fastapi.responses import JSONResponse
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -28,6 +29,34 @@ from app.schemas.tax_profile import (
 from app.services import tds_accrual_service
 from app.services.pujari_compliance import update_tax_compliance
 from app.services.pujari_fy_pan_gate import assert_fy_pan_gate_allowed
+
+
+async def _set_duty_off(db: AsyncSession, pujari_id: uuid.UUID) -> None:
+    await db.execute(
+        text(
+            "UPDATE pujaris SET duty_on = false WHERE id = :pid AND duty_on = true"
+        ),
+        {"pid": str(pujari_id)},
+    )
+
+
+async def _set_duty_on_success(db: AsyncSession, pujari_id: uuid.UUID) -> None:
+    await db.execute(
+        text(
+            """
+            UPDATE pujaris
+            SET duty_on = true,
+                duty_last_seen_at = now()
+            WHERE id = :pid
+              AND (
+                duty_on = false
+                OR duty_last_seen_at IS NULL
+                OR duty_last_seen_at < now() - interval '5 minutes'
+              )
+            """
+        ),
+        {"pid": str(pujari_id)},
+    )
 
 router = APIRouter(prefix="/me", tags=["pujari-self"])
 settings = get_settings()
@@ -155,7 +184,11 @@ async def heartbeat(
 ):
     payload = body or Heartbeat()
     pid = await _pujari_id(db, p.user_id)
-    await assert_fy_pan_gate_allowed(db, pujari_id=pid)
+    try:
+        await assert_fy_pan_gate_allowed(db, pujari_id=pid)
+    except HTTPException as exc:
+        await _set_duty_off(db, pid)
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     if payload.lat is not None and payload.lng is not None:
         await db.execute(
             text(
@@ -173,6 +206,7 @@ async def heartbeat(
     else:
         presence_ttl = settings.PUJARI_PRESENCE_TTL_SECONDS
     await redis_set(key, "1", ex=presence_ttl)
+    await _set_duty_on_success(db, pid)
     if was_absent:
         post_commit.enqueue_celery_task(
             db,
@@ -186,6 +220,7 @@ async def heartbeat(
 async def go_offline(p: Principal = Depends(require_pujari), db: AsyncSession = Depends(get_db_txn)):
     pid = await _pujari_id(db, p.user_id)
     await redis_delete(presence_redis_key(pid))
+    await _set_duty_off(db, pid)
     return {"status": "offline"}
 
 

@@ -252,7 +252,11 @@ def uniq():
 async def restore_platform_settings(engine):
     """Snapshot platform_settings and restore after every test so a suite run
     never leaves admin config mutated — keeps the dev DB and mg_freshtest
-    rerunnable without per-module pytestmark."""
+    rerunnable without per-module pytestmark.
+
+    Covers dispatch duty keys too: ``advance_duty_stale_hours``,
+    ``advance_duty_union_enabled`` (any insert/update/delete is reverted).
+    """
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as s:
         before = {

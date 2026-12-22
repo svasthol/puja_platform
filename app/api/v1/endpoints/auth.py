@@ -34,7 +34,7 @@ import jwt as pyjwt
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status as http
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -385,5 +385,15 @@ async def logout(payload: RefreshRequest, db: AsyncSession = Depends(get_db_txn)
             raise HTTPException(http.HTTP_401_UNAUTHORIZED, "Invalid refresh token")
         sess.revoked_at = dt.datetime.now(dt.UTC)
         sess.revoked_reason = "logout"
+        if sess.app_context == "pujari":
+            await db.execute(
+                text(
+                    """
+                    UPDATE pujaris SET duty_on = false
+                    WHERE user_id = :uid
+                    """
+                ),
+                {"uid": str(sess.user_id)},
+            )
     # Unknown or already-revoked session → still 200: logout is idempotent.
     return {"status": "logged_out"}

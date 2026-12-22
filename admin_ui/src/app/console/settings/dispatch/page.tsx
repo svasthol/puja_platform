@@ -86,6 +86,7 @@ export default function DispatchPolicySettingsPage() {
   const [immediate, setImmediate] = useState(true);
   const [night, setNight] = useState(false);
   const [rebroadcastFlip, setRebroadcastFlip] = useState(true);
+  const [dutyUnion, setDutyUnion] = useState(false);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
@@ -94,6 +95,7 @@ export default function DispatchPolicySettingsPage() {
     setImmediate(data.immediate_dispatch_on_payment);
     setNight(data.night_bookings_enabled);
     setRebroadcastFlip(data.rebroadcast_on_urgency_flip);
+    setDutyUnion(data.advance_duty_union_enabled);
     setForm({
       min_booking_lead_hours: String(data.min_booking_lead_hours),
       instant_lead_hours: String(data.instant_lead_hours),
@@ -110,6 +112,7 @@ export default function DispatchPolicySettingsPage() {
       rm_escalation_hours_no_accept: String(data.rm_escalation_hours_no_accept),
       rm_escalation_t24_hours: String(data.rm_escalation_t24_hours),
       max_offer_rounds: String(data.max_offer_rounds),
+      advance_duty_stale_hours: String(data.advance_duty_stale_hours),
       reconfirm_lead_hours: String(data.reconfirm_lead_hours),
       reconfirm_quiet_hours_start: data.reconfirm_quiet_hours_start,
       reconfirm_quiet_hours_end: data.reconfirm_quiet_hours_end,
@@ -136,6 +139,8 @@ export default function DispatchPolicySettingsPage() {
         urgency_escalation_lead_hours: Number(form.urgency_escalation_lead_hours),
         escalated_offer_ttl_seconds: Number(form.escalated_offer_ttl_seconds),
         rebroadcast_on_urgency_flip: rebroadcastFlip,
+        advance_duty_stale_hours: Number(form.advance_duty_stale_hours),
+        advance_duty_union_enabled: dutyUnion,
         night_bookings_enabled: night,
         reconfirm_lead_hours: Number(form.reconfirm_lead_hours),
         reconfirm_quiet_hours_start: form.reconfirm_quiet_hours_start,
@@ -213,6 +218,13 @@ export default function DispatchPolicySettingsPage() {
                   onChange={setRebroadcastFlip}
                   disabled={!canEdit}
                 />
+                <BoolRow
+                  label="Advance/escalated duty union (on-duty without Redis)"
+                  help="When on, advance and escalated offers include verified pujaris with duty_on and recent duty_last_seen_at. Keep off until partner apps honor duty_on. Instant stays Redis-only."
+                  checked={dutyUnion}
+                  onChange={setDutyUnion}
+                  disabled={!canEdit}
+                />
               </section>
 
               <section className="grid gap-4 sm:grid-cols-2">
@@ -271,6 +283,14 @@ export default function DispatchPolicySettingsPage() {
                   disabled={!canEdit}
                   min={1}
                   max={24}
+                />
+                <NumRow
+                  label="On-duty stale window (hours)"
+                  value={form.advance_duty_stale_hours ?? ""}
+                  onChange={(v) => setNum("advance_duty_stale_hours", v)}
+                  disabled={!canEdit}
+                  min={1}
+                  max={48}
                 />
                 <NumRow
                   label="Dispatch buffer after prior puja (minutes)"
