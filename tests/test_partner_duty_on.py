@@ -194,24 +194,36 @@ async def _insert_advance_booking(session, uniq, *, escalated: bool = False) -> 
     return bid
 
 
-async def _scrub_pujari_dispatch_leaks(session, pujari_id: str) -> None:
-    """Drop leftover offers/bookings that can exclude a pujari from launch_eligibility_sql."""
+async def _scrub_pujari_dispatch_leaks(
+    session, pujari_id: str, *, slot_date: str
+) -> None:
+    """Clear live offers and same-day slot conflicts for one pujari (test isolation only).
+
+    Only cancels non-terminal bookings on ``slot_date`` so we never hit
+    ``trg_guard_booking_cancel`` on in_progress/completed rows.
+    """
     await _clear_pujari_live_offers(session, pujari_id)
     await session.execute(
         text(
             """
-            UPDATE bookings SET cancelled_at = now(), updated_at = now()
-            WHERE cancelled_at IS NULL
+            UPDATE bookings b
+            SET cancelled_at = now(), updated_at = now()
+            FROM status_types st
+            WHERE b.status_id = st.id
+              AND b.cancelled_at IS NULL
+              AND b.scheduled_date = CAST(:slot_date AS date)
+              AND st.domain = 'booking'
+              AND st.code NOT IN ('in_progress', 'completed')
               AND (
-                pujari_id = :pid
-                OR intended_pujari_id = :pid
-                OR id IN (
+                b.pujari_id = :pid
+                OR b.intended_pujari_id = :pid
+                OR b.id IN (
                     SELECT booking_id FROM booking_assignments WHERE pujari_id = :pid
                 )
               )
             """
         ),
-        {"pid": pujari_id},
+        {"pid": pujari_id, "slot_date": slot_date},
     )
     await session.commit()
 
@@ -442,6 +454,7 @@ async def test_go_offline_clears_duty_on(session, seed):
 async def test_advance_offer_via_duty_without_redis(session, seed, uniq):
     await _reset_dispatch_presence_state(session)
     p1, _ = await _ensure_pujari_dispatch_ready(session)
+    await _scrub_pujari_dispatch_leaks(session, p1, slot_date=uniq.date)
     await _enable_duty_union(session)
     await _set_pujari_duty(session, p1, on=True)
     _clear_presence(p1)
@@ -469,7 +482,7 @@ async def test_escalated_expand_via_duty_without_redis(
 ):
     await _reset_dispatch_presence_state(session)
     _p1, p2 = await _ensure_pujari_dispatch_ready(session)
-    await _scrub_pujari_dispatch_leaks(session, p2)
+    await _scrub_pujari_dispatch_leaks(session, p2, slot_date=uniq.date)
     await _enable_duty_union(session)
     await _set_pujari_duty(session, p2, on=True)
     _clear_presence(p2)
