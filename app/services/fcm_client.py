@@ -48,6 +48,9 @@ _PARTNER_OFFER_CHANNEL_ADVANCE_PUJA = PARTNER_OFFER_CHANNEL_ADVANCE_PUJA
 _SOUND_OFFER_URGENT = "offer_urgent_nadaswaram"
 SOUND_OFFER_ADVANCE_PUJA = "offer_advance_puja"
 
+# Partner broadcast offers (`notifications._broadcast_offer_payload`); escalated paths share these types.
+_APNS_TIME_SENSITIVE_OFFER_TYPES = frozenset({"offer_instant", "offer_advance"})
+
 _token_cache: dict[str, Any] = {"access_token": None, "expires_at": 0.0}
 
 
@@ -187,33 +190,55 @@ def _parse_v1_error(body: dict[str, Any]) -> tuple[FcmOutcome, str]:
     return FcmOutcome.FAILED, message
 
 
+def _apns_aps_payload(
+    aps: dict[str, Any], data: dict[str, str] | None
+) -> dict[str, Any]:
+    push_type = str((data or {}).get("type") or "")
+    if push_type in _APNS_TIME_SENSITIVE_OFFER_TYPES:
+        return {**aps, "interruption-level": "time-sensitive"}
+    return aps
+
+
 def _apns_config(
-    priority: str, *, title: str, body: str, visible_tray: bool = False
+    priority: str,
+    *,
+    title: str,
+    body: str,
+    visible_tray: bool = False,
+    data: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """High-priority instant offers alert; silent advance tray when requested."""
     if priority == "high":
         return {
             "headers": {"apns-priority": "10"},
             "payload": {
-                "aps": {
-                    "alert": {"title": title, "body": body},
-                    "sound": "default",
-                }
+                "aps": _apns_aps_payload(
+                    {
+                        "alert": {"title": title, "body": body},
+                        "sound": "default",
+                    },
+                    data,
+                )
             },
         }
     if visible_tray:
         return {
             "headers": {"apns-priority": "5"},
             "payload": {
-                "aps": {
-                    "alert": {"title": title, "body": body},
-                    "sound": "",
-                }
+                "aps": _apns_aps_payload(
+                    {
+                        "alert": {"title": title, "body": body},
+                        "sound": "",
+                    },
+                    data,
+                )
             },
         }
     return {
         "headers": {"apns-priority": "5"},
-        "payload": {"aps": {"content-available": 1}},
+        "payload": {
+            "aps": _apns_aps_payload({"content-available": 1}, data),
+        },
     }
 
 
@@ -252,7 +277,13 @@ def _send_once_v1(
             channel_id=android_channel_id,
             sound=android_sound,
         ),
-        "apns": _apns_config(priority, title=title, body=body, visible_tray=visible_tray),
+        "apns": _apns_config(
+            priority,
+            title=title,
+            body=body,
+            visible_tray=visible_tray,
+            data=data,
+        ),
     }
     if priority == "high" or android_sound or visible_tray:
         message["notification"] = {"title": title, "body": body}
