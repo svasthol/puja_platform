@@ -118,7 +118,7 @@ class TestApnsTimeSensitive:
             visible_tray=False,
             data={"type": push_type, "booking_id": "b-1"},
         )
-        assert quiet["payload"]["aps"]["interruption-level"] == "time-sensitive"
+        assert "interruption-level" not in quiet["payload"]["aps"]
 
     @pytest.mark.parametrize(
         "push_type",

@@ -236,9 +236,7 @@ def _apns_config(
         }
     return {
         "headers": {"apns-priority": "5"},
-        "payload": {
-            "aps": _apns_aps_payload({"content-available": 1}, data),
-        },
+        "payload": {"aps": {"content-available": 1}},
     }
 
 
